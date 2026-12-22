@@ -1,0 +1,43 @@
+{
+  "name": "twiggy-genie",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "node --env-file=.env node_modules/vitest/vitest.mjs run",
+    "eval": "node --env-file=.env node_modules/tsx/dist/cli.mjs evals/run.ts",
+    "db:seed": "node --env-file=.env node_modules/tsx/dist/cli.mjs prisma/seed.ts",
+    "db:push": "prisma db push"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.0",
+    "@ai-sdk/react": "^4.0.213",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@opentelemetry/api": "^1.9.0",
+    "@prisma/client": "^6.19.0",
+    "@vercel/otel": "^2.0.0",
+    "ai": "^7.0.0",
+    "bcryptjs": "^3.0.2",
+    "lucide-react": "^0.511.0",
+    "mcp-handler": "^2.6.0",
+    "next": "^16.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "prisma": "^6.19.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

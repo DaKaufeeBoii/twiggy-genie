@@ -1,0 +1,49 @@
+import { z } from "zod";
+
+export const searchRestaurantsInputSchema = z.object({
+  city: z.string().optional().describe("City name (Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai) or 'all'. Defaults to user's city."),
+  cuisine: z.string().optional().describe("Cuisine filter, e.g. South Indian, Chinese, Biryani, North Indian, Desserts, Healthy, Seafood, Street Food."),
+  query: z.string().optional().describe("Keyword to match restaurant name, cuisine, or dish name."),
+  max_price: z.number().int().positive().optional().describe("Maximum dish price in INR."),
+  min_rating: z.number().min(0).max(5).optional().describe("Minimum restaurant rating (0-5)."),
+  max_eta_minutes: z.number().int().positive().optional().describe("Maximum delivery ETA in minutes."),
+  min_spice_level: z.number().int().min(0).max(5).optional().describe("Minimum spice level (0-5)."),
+  max_spice_level: z.number().int().min(0).max(5).optional().describe("Maximum spice level (0-5)."),
+  open_only: z.boolean().optional().describe("If true, only return currently open restaurants."),
+  limit: z.number().int().min(1).max(30).optional().describe("Max results (default 15)."),
+});
+
+export const getMenuInputSchema = z.object({
+  restaurant_id: z.string().min(1).describe("Restaurant ID, e.g. R001."),
+  safe_only: z.boolean().optional().describe("If true, only return dishes compatible with user's diet and allergens."),
+  max_price: z.number().int().positive().optional().describe("Maximum dish price in INR."),
+  min_spice_level: z.number().int().min(0).max(5).optional().describe("Minimum spice level (0-5)."),
+  max_spice_level: z.number().int().min(0).max(5).optional().describe("Maximum spice level (0-5)."),
+  query: z.string().optional().describe("Optional dish name search."),
+});
+
+export const addToCartInputSchema = z.object({
+  dish_id: z.string().min(1).describe("Dish ID, e.g. D0001."),
+  quantity: z.number().int().min(0).max(50).describe("Absolute quantity to set (0 removes the dish from cart)."),
+  replace_cart: z.boolean().optional().describe("Set true to clear existing items when switching to a different restaurant."),
+  max_total: z.number().int().positive().optional().describe("Optional hard budget cap in INR stored on the cart."),
+});
+
+export const viewCartInputSchema = z.object({});
+
+export const previewOrderInputSchema = z.object({
+  max_total: z.number().int().positive().optional().describe("Optional hard budget cap in INR to enforce."),
+});
+
+export const placeOrderInputSchema = z.object({
+  confirmation_id: z.string().min(1).describe("Unexpired single-use confirmation ID returned by preview_order."),
+  high_value_approved: z.boolean().optional().describe("Required true when order total exceeds ₹2,000."),
+});
+
+export const trackOrderInputSchema = z.object({
+  order_id: z.string().optional().describe("Order ID to track. Omit to track the latest order."),
+});
+
+export const cancelOrderInputSchema = z.object({
+  order_id: z.string().min(1).describe("Order ID to cancel (only allowed before OUT_FOR_DELIVERY)."),
+});

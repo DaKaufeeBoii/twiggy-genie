@@ -1,0 +1,83 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getCityCoordinates, resolveUserFromRequest } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { normalizeAllergenList } from "@/lib/guardrails";
+
+const profilePatchSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  city: z.string().min(1).optional(),
+  address: z.string().min(1).optional(),
+  diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
+  allergens: z.array(z.string()).optional(),
+  defaultBudget: z.number().int().positive().optional(),
+});
+
+export async function GET(req: Request) {
+  const user = await resolveUserFromRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return NextResponse.json({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    city: user.city,
+    address: user.address,
+    lat: user.lat,
+    lng: user.lng,
+    diet: user.diet,
+    allergens: user.allergens,
+    defaultBudget: user.defaultBudget,
+  });
+}
+
+export async function PATCH(req: Request) {
+  const user = await resolveUserFromRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const parsed = profilePatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid profile update", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const data: Record<string, unknown> = {};
+  if (parsed.data.name !== undefined) data.name = parsed.data.name;
+  if (parsed.data.city !== undefined) {
+    data.city = parsed.data.city;
+    const coords = getCityCoordinates(parsed.data.city);
+    data.lat = coords.lat;
+    data.lng = coords.lng;
+    if (!parsed.data.address) data.address = coords.address;
+  }
+  if (parsed.data.address !== undefined) data.address = parsed.data.address;
+  if (parsed.data.diet !== undefined) data.diet = parsed.data.diet;
+  if (parsed.data.allergens !== undefined) {
+    data.allergens = normalizeAllergenList(parsed.data.allergens);
+  }
+  if (parsed.data.defaultBudget !== undefined) data.defaultBudget = parsed.data.defaultBudget;
+
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data,
+  });
+
+  return NextResponse.json({
+    id: updated.id,
+    email: updated.email,
+    name: updated.name,
+    city: updated.city,
+    address: updated.address,
+    lat: updated.lat,
+    lng: updated.lng,
+    diet: updated.diet,
+    allergens: updated.allergens,
+    defaultBudget: updated.defaultBudget,
+  });
+}

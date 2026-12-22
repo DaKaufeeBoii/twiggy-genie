@@ -1,0 +1,49 @@
+import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
+import { NextResponse } from "next/server";
+import { resolveUserFromRequest } from "@/lib/auth";
+import {
+  buildGenieSystemPrompt,
+  createGenieTools,
+  getGenieModel,
+  recordUserApprovalFromText,
+} from "@/lib/agent";
+
+export const maxDuration = 60;
+
+function extractLatestUserText(messages: UIMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "user") {
+      return m.parts
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join(" ")
+        .trim();
+    }
+  }
+  return "";
+}
+
+export async function POST(req: Request) {
+  const user = await resolveUserFromRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = (await req.json()) as { messages?: UIMessage[] };
+  const messages = body.messages ?? [];
+  const lastUserText = extractLatestUserText(messages);
+
+  // Server-side approval tracking from actual user reply
+  await recordUserApprovalFromText(user.id, lastUserText);
+
+  const result = streamText({
+    model: getGenieModel(),
+    system: buildGenieSystemPrompt(user),
+    messages: await convertToModelMessages(messages),
+    tools: createGenieTools(user, true),
+    stopWhen: stepCountIs(8),
+  });
+
+  return result.toUIMessageStreamResponse();
+}

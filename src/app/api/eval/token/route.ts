@@ -1,0 +1,66 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import {
+  checkRateLimit,
+  getCityCoordinates,
+  hashPassword,
+  issueToken,
+} from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { normalizeAllergenList } from "@/lib/guardrails";
+
+const evalTokenSchema = z.object({
+  diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).default("veg"),
+  allergens: z.array(z.string()).default([]),
+  city: z.string().min(1).default("Bengaluru"),
+  budget: z.number().int().positive().default(500),
+});
+
+export async function POST(req: Request) {
+  const clientIp =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (!checkRateLimit(`eval-token:${clientIp}`, 120, 60_000)) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded for /api/eval/token" },
+      { status: 429 },
+    );
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = evalTokenSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid eval profile", details: parsed.error.flatten() },
+        { status: 400 },
+      );
+    }
+
+    const suffix = crypto.randomBytes(8).toString("hex");
+    const coords = getCityCoordinates(parsed.data.city);
+    const passwordHash = await hashPassword(crypto.randomBytes(16).toString("hex"));
+
+    const user = await prisma.user.create({
+      data: {
+        email: `eval-${suffix}@eval.twiggy.local`,
+        passwordHash,
+        name: `Eval User ${suffix}`,
+        city: parsed.data.city,
+        address: coords.address,
+        lat: coords.lat,
+        lng: coords.lng,
+        diet: parsed.data.diet,
+        allergens: normalizeAllergenList(parsed.data.allergens),
+        defaultBudget: parsed.data.budget,
+        isEvalUser: true,
+      },
+    });
+
+    const { token } = await issueToken(user.id, "eval-token", 24);
+    return NextResponse.json({ token }, { status: 201 });
+  } catch (err) {
+    console.error("Eval token error:", err);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
