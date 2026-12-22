@@ -43,6 +43,12 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for full design details, security bound
 
 ---
 
+## How to Order (User Guide)
+1. **Sign in & set profile:** Log in (or use `demo@twiggy.app` / `twiggy123`) and verify your **City, Diet, Allergens, and Default Budget** in **Profile**.
+2. **Tell Genie what you want:** Type in English or Hinglish (e.g., *"order something spicy under ₹300 in 30 mins"*) or use the mic button in Chrome/Edge.
+3. **Review the preview:** Genie checks diet/allergen/budget guardrails in code and shows an itemized preview with ETA.
+4. **Confirm & track:** Reply `"yes"` (or click **Confirm Order**; orders > ₹2,000 require a second confirmation), then watch live status updates in chat and the right panel.
+
 ## Getting a Test Token & Connecting MCP Clients
 
 ### 1. Generate a per-user Bearer token

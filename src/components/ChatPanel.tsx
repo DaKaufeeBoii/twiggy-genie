@@ -36,8 +36,10 @@ export function ChatPanel({
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceOut, setVoiceOut] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const { messages, sendMessage, status, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
@@ -59,38 +61,65 @@ export function ChatPanel({
   });
 
   const handleToggleMic = () => {
+    setVoiceError(null);
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    type SpeechRecInstance = {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: (e: { error: string }) => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
     const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
+      SpeechRecognition?: new () => SpeechRecInstance;
+      webkitSpeechRecognition?: new () => SpeechRecInstance;
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechRec || listening) return;
-    const rec = new SpeechRec();
-    rec.lang = "en-IN";
-    rec.interimResults = false;
-    setListening(true);
-    rec.onresult = (evt) => {
-      const transcript = evt.results?.[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        sendMessage({ text: transcript });
-      }
-    };
-    rec.onend = () => setListening(false);
-    rec.start();
+    if (!SpeechRec) {
+      setVoiceError("Voice input is not supported in this browser. Please use Chrome or Edge over HTTPS/localhost.");
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      recognitionRef.current = rec;
+      rec.lang = "en-IN";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setListening(true);
+      rec.onresult = (evt) => {
+        const transcript = evt.results?.[0]?.[0]?.transcript?.trim();
+        if (transcript) {
+          sendMessage({ text: transcript });
+        }
+      };
+      rec.onerror = (evt) => {
+        setListening(false);
+        const msg =
+          evt.error === "not-allowed"
+            ? "Microphone permission denied. Allow mic access in browser settings."
+            : evt.error === "no-speech"
+              ? "No speech detected. Please try speaking again."
+              : `Voice error: ${evt.error}`;
+        setVoiceError(msg);
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceError("Could not start microphone.");
+    }
   };
 
   const isBusy = status === "submitted" || status === "streaming";
@@ -138,11 +167,20 @@ export function ChatPanel({
 
       <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
         {messages.length === 0 && (
-          <div className="mx-auto max-w-md py-10 text-center space-y-4">
+          <div className="mx-auto max-w-lg py-6 text-center space-y-4">
             <h3 className="text-base font-semibold text-slate-900">What are you craving today?</h3>
             <p className="text-xs text-slate-500">
               Genie respects your diet, allergens, and budget in code—and always previews before placing an order.
             </p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left text-xs text-slate-700 space-y-1.5">
+              <div className="font-semibold text-slate-900">How to order in 4 steps:</div>
+              <ol className="list-decimal list-inside space-y-1">
+                <li>Check your <strong>City, Diet &amp; Allergens</strong> in <strong>Profile</strong> (top right).</li>
+                <li>Ask Genie what you want (text, Hinglish, or tap the mic in Chrome/Edge).</li>
+                <li>Review the <strong>itemized preview</strong> and ETA in chat or the right panel.</li>
+                <li>Reply <strong>&ldquo;yes&rdquo;</strong> (or click <strong>Confirm Order</strong>) to place &amp; track live.</li>
+              </ol>
+            </div>
             <div className="flex flex-wrap justify-center gap-2">
               {QUICK_PROMPTS.slice(0, 3).map((q) => (
                 <button
@@ -231,6 +269,16 @@ export function ChatPanel({
         {error && (
           <div className="rounded-lg bg-red-50 p-3 text-xs text-red-700">
             {error.message || "Something went wrong. Check your GEMINI_API_KEY."}
+          </div>
+        )}
+        {voiceError && (
+          <div className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800">
+            {voiceError}
+          </div>
+        )}
+        {listening && (
+          <div className="rounded-lg bg-orange-50 p-2 text-xs font-medium text-orange-700">
+            Listening... speak your order now (tap mic again to stop).
           </div>
         )}
       </div>
