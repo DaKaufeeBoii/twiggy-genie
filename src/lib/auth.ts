@@ -110,26 +110,48 @@ export async function resolveUserFromRequest(
   return null;
 }
 
+export function isSupportedCity(city: string): boolean {
+  return Object.keys(CITY_CENTERS).some(
+    (c) => c.toLowerCase() === city.trim().toLowerCase(),
+  );
+}
+
 export function getCityCoordinates(city: string): { lat: number; lng: number; address: string } {
   const normalized = Object.keys(CITY_CENTERS).find(
     (c) => c.toLowerCase() === city.trim().toLowerCase(),
   );
   if (normalized) return CITY_CENTERS[normalized];
-  return CITY_CENTERS.Bengaluru;
+  throw new Error(`Unsupported city: ${city}`);
 }
 
-// Simple in-memory rate limiter for /api/eval/token
-const rateBuckets = new Map<string, number[]>();
+// Postgres-backed sliding-window rate limiter for serverless safety
+export async function checkRateLimit(
+  key: string,
+  maxRequests = 60,
+  windowMs = 60_000,
+): Promise<boolean> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - windowMs);
+  const existing = await prisma.rateLimit.findUnique({ where: { key } });
 
-export function checkRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
-  const now = Date.now();
-  const cutoff = now - windowMs;
-  const timestamps = (rateBuckets.get(key) ?? []).filter((t) => t > cutoff);
-  if (timestamps.length >= maxRequests) {
-    rateBuckets.set(key, timestamps);
+  if (!existing || existing.windowStart <= cutoff) {
+    await prisma.rateLimit.upsert({
+      where: { key },
+      update: { count: 1, windowStart: now },
+      create: { key, count: 1, windowStart: now },
+    });
+    return true;
+  }
+
+  if (existing.count >= maxRequests) {
     return false;
   }
-  timestamps.push(now);
-  rateBuckets.set(key, timestamps);
+
+  await prisma.rateLimit.update({
+    where: { key },
+    data: { count: { increment: 1 } },
+  });
   return true;
 }
+
+export const COOKIE_SECURE = process.env.NODE_ENV === "production";

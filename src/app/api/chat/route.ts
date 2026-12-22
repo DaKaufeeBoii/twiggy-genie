@@ -1,6 +1,6 @@
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { NextResponse } from "next/server";
-import { resolveUserFromRequest } from "@/lib/auth";
+import { checkRateLimit, resolveUserFromRequest } from "@/lib/auth";
 import {
   buildGenieSystemPrompt,
   createGenieTools,
@@ -30,6 +30,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!(await checkRateLimit(`chat:${user.id}`, 40, 60_000))) {
+    return NextResponse.json({ error: "Rate limit exceeded for chat" }, { status: 429 });
+  }
+
   const body = (await req.json()) as { messages?: UIMessage[] };
   const messages = body.messages ?? [];
   const lastUserText = extractLatestUserText(messages);
@@ -42,7 +46,7 @@ export async function POST(req: Request) {
     system: buildGenieSystemPrompt(user),
     messages: await convertToModelMessages(messages),
     tools: createGenieTools(user, true),
-    stopWhen: stepCountIs(8),
+    stopWhen: stepCountIs(10),
   });
 
   return result.toUIMessageStreamResponse();

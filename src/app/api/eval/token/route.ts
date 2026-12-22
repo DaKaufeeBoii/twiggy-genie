@@ -20,7 +20,7 @@ const evalTokenSchema = z.object({
 export async function POST(req: Request) {
   const clientIp =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  if (!checkRateLimit(`eval-token:${clientIp}`, 120, 60_000)) {
+  if (!(await checkRateLimit(`eval-token:${clientIp}`, 120, 60_000))) {
     return NextResponse.json(
       { error: "Rate limit exceeded for /api/eval/token" },
       { status: 429 },
@@ -38,7 +38,15 @@ export async function POST(req: Request) {
     }
 
     const suffix = crypto.randomBytes(8).toString("hex");
-    const coords = getCityCoordinates(parsed.data.city);
+    let coords: { lat: number; lng: number; address: string };
+    try {
+      coords = getCityCoordinates(parsed.data.city);
+    } catch {
+      return NextResponse.json(
+        { error: `Unsupported city '${parsed.data.city}'. Supported: Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai.` },
+        { status: 400 },
+      );
+    }
     const passwordHash = await hashPassword(crypto.randomBytes(16).toString("hex"));
 
     const user = await prisma.user.create({

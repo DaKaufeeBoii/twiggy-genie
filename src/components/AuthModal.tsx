@@ -26,8 +26,16 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
   const [diet, setDiet] = useState<"veg" | "jain" | "eggetarian" | "nonveg">("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
   const [defaultBudget, setDefaultBudget] = useState(500);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const handleUseLocation = () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((pos) => {
+      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+    });
+  };
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -42,7 +50,17 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
       const payload =
         mode === "login"
           ? { email, password }
-          : { email, password, name: name || "Twiggy User", city, diet, allergens, defaultBudget };
+          : {
+              email,
+              password,
+              name: name || "Twiggy User",
+              city,
+              lat: coords?.lat,
+              lng: coords?.lng,
+              diet,
+              allergens,
+              defaultBudget,
+            };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -179,7 +197,16 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Default Budget (₹)</label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-slate-700">Default Budget (₹)</label>
+                  <button
+                    type="button"
+                    onClick={handleUseLocation}
+                    className="text-[11px] font-medium text-orange-600 hover:underline"
+                  >
+                    {coords ? `Location set (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use my location"}
+                  </button>
+                </div>
                 <input
                   type="number"
                   min={100}

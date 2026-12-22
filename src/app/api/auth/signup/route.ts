@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   AUTH_COOKIE_NAME,
+  COOKIE_SECURE,
+  checkRateLimit,
   getCityCoordinates,
   hashPassword,
   issueToken,
@@ -15,12 +17,19 @@ const signupSchema = z.object({
   name: z.string().min(1).max(100),
   city: z.string().min(1).default("Bengaluru"),
   address: z.string().optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).default("veg"),
   allergens: z.array(z.string()).default([]),
   defaultBudget: z.number().int().positive().default(500),
 });
 
 export async function POST(req: Request) {
+  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (!(await checkRateLimit(`signup:${clientIp}`, 20, 60_000))) {
+    return NextResponse.json({ error: "Too many signup attempts" }, { status: 429 });
+  }
+
   try {
     const body = await req.json();
     const parsed = signupSchema.safeParse(body);
@@ -38,7 +47,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email already registered" }, { status: 409 });
     }
 
-    const coords = getCityCoordinates(parsed.data.city);
+    let coords: { lat: number; lng: number; address: string };
+    try {
+      coords = getCityCoordinates(parsed.data.city);
+    } catch {
+      return NextResponse.json(
+        { error: `Unsupported city '${parsed.data.city}'. Supported: Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai.` },
+        { status: 400 },
+      );
+    }
     const passwordHash = await hashPassword(parsed.data.password);
     const user = await prisma.user.create({
       data: {
@@ -47,8 +64,8 @@ export async function POST(req: Request) {
         name: parsed.data.name,
         city: parsed.data.city,
         address: parsed.data.address ?? coords.address,
-        lat: coords.lat,
-        lng: coords.lng,
+        lat: parsed.data.lat ?? null,
+        lng: parsed.data.lng ?? null,
         diet: parsed.data.diet,
         allergens: normalizeAllergenList(parsed.data.allergens),
         defaultBudget: parsed.data.defaultBudget,
@@ -76,6 +93,7 @@ export async function POST(req: Request) {
 
     res.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
+      secure: COOKIE_SECURE,
       sameSite: "lax",
       path: "/",
       expires: expiresAt,

@@ -8,4 +8,3 @@ build
 *.tsbuildinfo
 next-env.d.ts
 data/raw/*.zip
-evals/results.json

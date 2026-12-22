@@ -14,14 +14,24 @@ const QUICK_PROMPTS = [
   "Yes",
 ];
 
+export interface OrderStatusBanner {
+  key: string;
+  orderId: string;
+  status: string;
+  restaurantName: string;
+  etaMin: number;
+}
+
 export function ChatPanel({
   onToolsComplete,
   externalMessage,
   onClearExternalMessage,
+  statusUpdates = [],
 }: {
   onToolsComplete: () => void;
   externalMessage: string | null;
   onClearExternalMessage: () => void;
+  statusUpdates?: OrderStatusBanner[];
 }) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -135,6 +145,19 @@ export function ChatPanel({
             </div>
           );
         })}
+
+        {statusUpdates.map((u) => (
+          <div
+            key={u.key}
+            className="mx-auto flex max-w-md items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-900"
+          >
+            <span>
+              <strong>{u.restaurantName}</strong>: Order status updated to{" "}
+              <span className="font-semibold">{u.status.replace(/_/g, " ")}</span>
+            </span>
+            <span className="text-[11px] text-emerald-700">~{u.etaMin} min</span>
+          </div>
+        ))}
 
         {isBusy && (
           <div className="flex items-center gap-2 text-xs text-slate-500">

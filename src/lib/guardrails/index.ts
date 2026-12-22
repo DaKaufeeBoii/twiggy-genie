@@ -14,7 +14,6 @@ const ALLERGEN_ALIASES: Record<string, string> = {
   "tree nut": "tree_nut",
   "tree nuts": "tree_nut",
   tree_nuts: "tree_nut",
-  nuts: "tree_nut",
   cashew: "tree_nut",
   almond: "tree_nut",
   dairy: "dairy",
@@ -40,7 +39,17 @@ export function normalizeAllergen(raw: string): string {
 }
 
 export function normalizeAllergenList(list: string[]): string[] {
-  return [...new Set(list.map(normalizeAllergen).filter(Boolean))];
+  const out: string[] = [];
+  for (const raw of list) {
+    const cleaned = raw.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!cleaned) continue;
+    if (cleaned === "nut" || cleaned === "nuts") {
+      out.push("peanut", "tree_nut");
+    } else {
+      out.push(normalizeAllergen(cleaned));
+    }
+  }
+  return [...new Set(out)];
 }
 
 /**

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   AUTH_COOKIE_NAME,
+  COOKIE_SECURE,
   extractBearerToken,
   extractCookieToken,
   revokeToken,
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
   const res = NextResponse.json({ ok: true });
   res.cookies.set(AUTH_COOKIE_NAME, "", {
     httpOnly: true,
+    secure: COOKIE_SECURE,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

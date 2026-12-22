@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { LogOut, Settings, UtensilsCrossed } from "lucide-react";
 import { AuthModal, type UserProfile } from "@/components/AuthModal";
 import { CartPanel, type CartData, type OrderData } from "@/components/CartPanel";
-import { ChatPanel } from "@/components/ChatPanel";
+import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
 
 export default function HomePage() {
@@ -14,6 +14,15 @@ export default function HomePage() {
   const [cart, setCart] = useState<CartData | null>(null);
   const [orders, setOrders] = useState<OrderData[]>([]);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
+  const [statusUpdates, setStatusUpdates] = useState<OrderStatusBanner[]>([]);
+
+  const handleOrderStatusUpdate = useCallback(
+    (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => {
+      const key = `${update.orderId}:${update.status}`;
+      setStatusUpdates((prev) => (prev.some((x) => x.key === key) ? prev : [...prev, { ...update, key }]));
+    },
+    [],
+  );
 
   const fetchCartAndOrders = useCallback(async () => {
     const [cartRes, ordersRes] = await Promise.all([
@@ -44,6 +53,8 @@ export default function HomePage() {
     setUser(null);
     setCart(null);
     setOrders([]);
+    setExternalMsg(null);
+    setStatusUpdates([]);
   };
 
   if (!authChecked) {
@@ -110,9 +121,11 @@ export default function HomePage() {
       <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-3">
         <div className="h-full overflow-hidden lg:col-span-2">
           <ChatPanel
+            key={user?.id ?? "anon"}
             onToolsComplete={fetchCartAndOrders}
             externalMessage={externalMsg}
             onClearExternalMessage={() => setExternalMsg(null)}
+            statusUpdates={statusUpdates}
           />
         </div>
         <div className="h-full overflow-hidden">
@@ -121,6 +134,7 @@ export default function HomePage() {
             orders={orders}
             onRefresh={fetchCartAndOrders}
             onSendQuickMessage={(msg) => setExternalMsg(msg)}
+            onOrderStatusUpdate={handleOrderStatusUpdate}
           />
         </div>
       </main>

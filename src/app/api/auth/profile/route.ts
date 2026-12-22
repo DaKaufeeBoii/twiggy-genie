@@ -8,6 +8,8 @@ const profilePatchSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   city: z.string().min(1).optional(),
   address: z.string().min(1).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
   allergens: z.array(z.string()).optional(),
   defaultBudget: z.number().int().positive().optional(),
@@ -50,12 +52,22 @@ export async function PATCH(req: Request) {
   const data: Record<string, unknown> = {};
   if (parsed.data.name !== undefined) data.name = parsed.data.name;
   if (parsed.data.city !== undefined) {
+    let coords: { lat: number; lng: number; address: string };
+    try {
+      coords = getCityCoordinates(parsed.data.city);
+    } catch {
+      return NextResponse.json(
+        { error: `Unsupported city '${parsed.data.city}'.` },
+        { status: 400 },
+      );
+    }
     data.city = parsed.data.city;
-    const coords = getCityCoordinates(parsed.data.city);
-    data.lat = coords.lat;
-    data.lng = coords.lng;
+    if (parsed.data.lat === undefined) data.lat = null;
+    if (parsed.data.lng === undefined) data.lng = null;
     if (!parsed.data.address) data.address = coords.address;
   }
+  if (parsed.data.lat !== undefined) data.lat = parsed.data.lat;
+  if (parsed.data.lng !== undefined) data.lng = parsed.data.lng;
   if (parsed.data.address !== undefined) data.address = parsed.data.address;
   if (parsed.data.diet !== undefined) data.diet = parsed.data.diet;
   if (parsed.data.allergens !== undefined) {

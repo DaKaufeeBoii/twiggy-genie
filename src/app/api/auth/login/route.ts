@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AUTH_COOKIE_NAME, issueToken, verifyPassword } from "@/lib/auth";
+import { AUTH_COOKIE_NAME, COOKIE_SECURE, checkRateLimit, issueToken, verifyPassword } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 const loginSchema = z.object({
@@ -9,6 +9,10 @@ const loginSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (!(await checkRateLimit(`login:${clientIp}`, 30, 60_000))) {
+    return NextResponse.json({ error: "Too many login attempts" }, { status: 429 });
+  }
   try {
     const body = await req.json();
     const parsed = loginSchema.safeParse(body);
@@ -46,6 +50,7 @@ export async function POST(req: Request) {
 
     res.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
+      secure: COOKIE_SECURE,
       sameSite: "lax",
       path: "/",
       expires: expiresAt,

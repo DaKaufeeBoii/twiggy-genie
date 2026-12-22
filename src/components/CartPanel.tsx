@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
-import { ShoppingBag, Clock, PackageCheck, XCircle, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ShoppingBag, Clock, PackageCheck, XCircle, RefreshCw, CheckCircle2 } from "lucide-react";
+
+export interface ActiveConfirmation {
+  confirmationId: string;
+  totalAmount: number;
+  etaMin: number;
+  requiresHighValue: boolean;
+  userApproved: boolean;
+  highValueApproved: boolean;
+  expiresAt: string;
+}
 
 export interface CartData {
   restaurant: { id: string; name: string; city: string; isOpen: boolean } | null;
@@ -36,13 +46,23 @@ export function CartPanel({
   orders,
   onRefresh,
   onSendQuickMessage,
+  onOrderStatusUpdate,
 }: {
   cart: CartData | null;
   orders: OrderData[];
   onRefresh: () => void;
   onSendQuickMessage: (msg: string) => void;
+  onOrderStatusUpdate?: (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => void;
 }) {
+  const [confirmation, setConfirmation] = useState<ActiveConfirmation | null>(null);
   const activeOrder = orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
+
+  useEffect(() => {
+    fetch("/api/orders/confirm")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setConfirmation(d?.confirmation ?? null))
+      .catch(() => {});
+  }, [cart?.totalAmount, orders.length]);
 
   // Subscribe to SSE live updates for the active order
   useEffect(() => {
@@ -50,13 +70,46 @@ export function CartPanel({
       return;
     }
     const es = new EventSource(`/api/orders/${activeOrder.orderId}/stream`);
-    es.onmessage = () => {
+    es.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data) as { orderId: string; status: string; etaMin: number; restaurant?: { name: string } };
+        onOrderStatusUpdate?.({
+          orderId: data.orderId,
+          status: data.status,
+          restaurantName: data.restaurant?.name ?? activeOrder.restaurant.name,
+          etaMin: data.etaMin ?? activeOrder.etaMin,
+        });
+      } catch {
+        // ignore parse errors
+      }
       onRefresh();
     };
     return () => {
       es.close();
     };
-  }, [activeOrder?.orderId, activeOrder?.status, onRefresh]);
+  }, [activeOrder?.orderId, activeOrder?.status, activeOrder?.restaurant.name, activeOrder?.etaMin, onRefresh, onOrderStatusUpdate]);
+
+  const handleClearBudgetCap = async () => {
+    const res = await fetch("/api/cart", { method: "DELETE" });
+    if (res.ok) onRefresh();
+  };
+
+  const handleConfirmClick = async () => {
+    if (!confirmation) return;
+    const res = await fetch("/api/orders/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmationId: confirmation.confirmationId }),
+    });
+    if (!res.ok) return;
+    const updated = await res.json();
+    setConfirmation((prev) => (prev ? { ...prev, ...updated } : null));
+    const readyToPlace =
+      updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
+    if (readyToPlace) {
+      onSendQuickMessage("Place my confirmed order");
+    }
+  };
 
   const handleCancelOrder = async (orderId: string) => {
     const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
@@ -119,7 +172,16 @@ export function CartPanel({
               <span>₹{cart.totalAmount}</span>
             </div>
             {cart.maxTotal !== null && (
-              <div className="text-[11px] text-slate-500">Budget cap: ₹{cart.maxTotal}</div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Budget cap: ₹{cart.maxTotal}</span>
+                <button
+                  type="button"
+                  onClick={handleClearBudgetCap}
+                  className="text-orange-600 hover:underline"
+                >
+                  Clear cap
+                </button>
+              </div>
             )}
             {cart.requiresHighValueConfirmation && (
               <div className="rounded bg-amber-50 p-2 text-[11px] text-amber-800">
@@ -128,13 +190,28 @@ export function CartPanel({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSendQuickMessage("Preview my order")}
-            className="w-full rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            Ask Genie to Preview Order
-          </button>
+          {!confirmation ? (
+            <button
+              type="button"
+              onClick={() => onSendQuickMessage("Preview my order")}
+              className="w-full rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              Ask Genie to Preview Order
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleConfirmClick}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {!confirmation.userApproved
+                ? `Confirm Order (₹${confirmation.totalAmount})`
+                : confirmation.requiresHighValue && !confirmation.highValueApproved
+                  ? `Approve High-Value Order (> ₹2,000)`
+                  : "Confirmed — Placing..."}
+            </button>
+          )}
         </div>
       )}
 

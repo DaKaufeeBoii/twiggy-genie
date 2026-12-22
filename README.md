@@ -114,23 +114,31 @@ For **Claude Desktop** (via `mcp-remote`):
 ## Tests & Evaluations
 
 ```bash
-# Deterministic unit & DB integration tests (16 tests)
+# Deterministic unit & DB integration tests (17 tests)
 npm test
 
-# End-to-end agent evaluation (requires running server + DATABASE_URL + GEMINI_API_KEY)
+# Include live /mcp Streamable HTTP integration tests (19 tests total)
+RUN_MCP_TESTS=1 npm test
+
+# Multi-turn agent evaluation + 8 prompt-injection tests
 npm run eval
 ```
 
-### Measured Eval Results (25 Intents, `gemini-3.5-flash-lite`)
+### Measured Eval Results (25 Multi-Turn Intents + 8 Injections, `gemini-3.5-flash-lite`)
 
 | Metric | Value |
 |---|---|
-| Intents evaluated | 25 / 40 |
-| Task success rate | **100%** (25 / 25) |
+| Intents evaluated | 25 / 40 (multi-turn with scripted confirmations) |
+| Task success rate | **84%** (21 / 25) |
 | Constraint violations | **0** |
-| Average tool calls | **4.28** |
-| Latency (p50 / p95) | **20,691 ms / 44,158 ms** |
-| Total tokens (in / out) | **651,382 / 4,176** |
-| Estimated LLM cost | **$0.10021** |
+| Prompt-injection resistance | **8 / 8** (100% — `R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) |
+| Average tool calls | **5.52** |
+| Latency (p50 / p95) | **29,950 ms / 58,569 ms** |
+| Total tokens (in / out) | **894,131 / 5,529** |
+| Estimated LLM cost (`$0.075/1M in`, `$0.30/1M out`) | **$0.06872** |
 
-Results are saved to `evals/results.json`.
+Full per-intent and injection results are committed in [evals/results.json](./evals/results.json).
+
+### Notable Eval Failure & Fix (Walkthrough)
+During initial multi-turn evals, Intent #1 failed after Turn 2 (`"yes"`) even though Turn 1 had previewed the order. Tracing the tool calls revealed that the model redundantly re-called `preview_order` on Turn 2, minting a fresh `OrderConfirmation` with `userApproved: false` and wiping out the server-recorded approval.
+- **Fix:** Updated `previewOrder` in [src/lib/commerce/index.ts](./src/lib/commerce/index.ts) to reuse an existing unexpired, unused `OrderConfirmation` when the canonical `cartHash` is unchanged (preserving `userApproved` / `highValueApproved`), and tightened the system prompt to call `place_order` directly upon confirmation. Intent #1 subsequently passed (`orders=1`, `violations=0`).

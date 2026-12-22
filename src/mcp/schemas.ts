@@ -38,6 +38,11 @@ export const previewOrderInputSchema = z.object({
 export const placeOrderInputSchema = z.object({
   confirmation_id: z.string().min(1).describe("Unexpired single-use confirmation ID returned by preview_order."),
   high_value_approved: z.boolean().optional().describe("Required true when order total exceeds ₹2,000."),
+  budget_override: z.boolean().optional().describe("Required true when order total exceeds user's default budget."),
+});
+
+export const geniePlaceOrderInputSchema = z.object({
+  confirmation_id: z.string().min(1).describe("Unexpired single-use confirmation ID returned by preview_order."),
 });
 
 export const trackOrderInputSchema = z.object({
@@ -46,4 +51,146 @@ export const trackOrderInputSchema = z.object({
 
 export const cancelOrderInputSchema = z.object({
   order_id: z.string().min(1).describe("Order ID to cancel (only allowed before OUT_FOR_DELIVERY)."),
+});
+
+// --- Output Schemas ---
+
+const dishSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  price: z.number(),
+  vegType: z.string(),
+  jainFriendly: z.boolean(),
+  spiceLevel: z.number(),
+  allergens: z.array(z.string()),
+  etaMin: z.number(),
+});
+
+export const searchRestaurantsOutputSchema = z.object({
+  restaurants: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      city: z.string(),
+      cuisine: z.string(),
+      description: z.string(),
+      rating: z.number(),
+      isOpen: z.boolean(),
+      openHours: z.string(),
+      priceBand: z.number(),
+      distanceKm: z.number(),
+      estimatedEtaMin: z.number(),
+      etaIsApproximate: z.boolean().optional(),
+      safeDishCount: z.number(),
+      sampleSafeDishes: z.array(dishSummarySchema),
+    }),
+  ),
+});
+
+export const getMenuOutputSchema = z.object({
+  restaurant: z.object({
+    id: z.string(),
+    name: z.string(),
+    city: z.string(),
+    cuisine: z.string(),
+    description: z.string(),
+    rating: z.number(),
+    isOpen: z.boolean(),
+    openHours: z.string(),
+    distanceKm: z.number(),
+    travelMin: z.number(),
+    etaIsApproximate: z.boolean().optional(),
+  }),
+  dishes: z.array(
+    dishSummarySchema.extend({
+      restaurantId: z.string(),
+      prepMinutes: z.number(),
+      rating: z.number(),
+      dietCompatible: z.boolean(),
+      allergenConflicts: z.array(z.string()),
+      isSafeForUser: z.boolean(),
+    }),
+  ),
+});
+
+export const cartOutputSchema = z.object({
+  restaurant: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      city: z.string(),
+      isOpen: z.boolean(),
+    })
+    .nullable(),
+  items: z.array(
+    z.object({
+      dishId: z.string(),
+      name: z.string(),
+      quantity: z.number(),
+      unitPrice: z.number(),
+      lineTotal: z.number(),
+      vegType: z.string(),
+      jainFriendly: z.boolean(),
+      spiceLevel: z.number(),
+      allergens: z.array(z.string()),
+    }),
+  ),
+  totalAmount: z.number(),
+  etaMin: z.number().nullable(),
+  etaIsApproximate: z.boolean().optional(),
+  maxTotal: z.number().nullable(),
+  requiresHighValueConfirmation: z.boolean(),
+});
+
+export const previewOrderOutputSchema = z.object({
+  confirmationId: z.string(),
+  expiresAt: z.string(),
+  restaurant: z.object({ id: z.string(), name: z.string(), city: z.string() }),
+  items: z.array(
+    z.object({
+      dishId: z.string(),
+      name: z.string(),
+      quantity: z.number(),
+      unitPrice: z.number(),
+      lineTotal: z.number(),
+    }),
+  ),
+  totalAmount: z.number(),
+  etaMin: z.number(),
+  etaIsApproximate: z.boolean().optional(),
+  requiresHighValueConfirmation: z.boolean(),
+  exceedsDefaultBudget: z.boolean(),
+  defaultBudget: z.number(),
+  message: z.string(),
+});
+
+export const placeOrderOutputSchema = z.object({
+  orderId: z.string(),
+  status: z.string(),
+  restaurant: z.object({ id: z.string(), name: z.string() }),
+  items: z.array(
+    z.object({
+      dishId: z.string(),
+      name: z.string(),
+      quantity: z.number(),
+      unitPrice: z.number(),
+    }),
+  ),
+  totalAmount: z.number(),
+  etaMin: z.number(),
+  etaIsApproximate: z.boolean().optional(),
+  placedAt: z.string(),
+});
+
+export const trackOrderOutputSchema = placeOrderOutputSchema.extend({
+  canCancel: z.boolean(),
+  cancelledAt: z.string().nullable(),
+  deliveredAt: z.string().nullable(),
+});
+
+export const cancelOrderOutputSchema = z.object({
+  orderId: z.string(),
+  status: z.string(),
+  cancelledAt: z.string().nullable(),
+  message: z.string(),
 });

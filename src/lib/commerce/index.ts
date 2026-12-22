@@ -15,10 +15,12 @@ export type CommerceErrorCode =
   | "UNAUTHORIZED"
   | "NOT_FOUND"
   | "VALIDATION_ERROR"
+  | "OUT_OF_SERVICE_AREA"
   | "RESTAURANT_CLOSED"
   | "ALLERGEN_CONFLICT"
   | "DIET_INCOMPATIBLE"
   | "BUDGET_EXCEEDED"
+  | "BUDGET_OVERRIDE_REQUIRED"
   | "MIXED_RESTAURANT_CART"
   | "EMPTY_CART"
   | "INVALID_CONFIRMATION"
@@ -57,13 +59,14 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
 export function estimateTravelMinutes(
   user: Pick<User, "lat" | "lng" | "city">,
   restaurant: { lat: number; lng: number },
-): { distanceKm: number; travelMin: number } {
+): { distanceKm: number; travelMin: number; isApproximate: boolean } {
+  const isApproximate = user.lat == null || user.lng == null;
   const fallback = getCityCoordinates(user.city);
   const uLat = user.lat ?? fallback.lat;
   const uLng = user.lng ?? fallback.lng;
   const distanceKm = Number(haversineKm(uLat, uLng, restaurant.lat, restaurant.lng).toFixed(2));
   const travelMin = Math.max(5, Math.round(distanceKm * 2.5 + 5));
-  return { distanceKm, travelMin };
+  return { distanceKm, travelMin, isApproximate };
 }
 
 export interface SearchRestaurantsInput {
@@ -80,11 +83,16 @@ export interface SearchRestaurantsInput {
 }
 
 export async function searchRestaurants(user: User, input: SearchRestaurantsInput = {}) {
-  const targetCity = input.city?.toLowerCase() === "all" ? undefined : (input.city ?? user.city);
-  const where: Prisma.RestaurantWhereInput = {};
-  if (targetCity) {
-    where.city = { equals: targetCity, mode: "insensitive" };
+  if (input.city && input.city.trim().toLowerCase() !== user.city.toLowerCase()) {
+    throw new CommerceError(
+      "OUT_OF_SERVICE_AREA",
+      `Search is restricted to your city (${user.city}). Cannot search ${input.city}.`,
+      { userCity: user.city, requestedCity: input.city },
+    );
   }
+  const where: Prisma.RestaurantWhereInput = {
+    city: { equals: user.city, mode: "insensitive" },
+  };
   if (input.cuisine) {
     where.cuisine = { contains: input.cuisine, mode: "insensitive" };
   }
@@ -107,7 +115,7 @@ export async function searchRestaurants(user: User, input: SearchRestaurantsInpu
   const results = [];
 
   for (const r of restaurants) {
-    const { distanceKm, travelMin } = estimateTravelMinutes(user, r);
+    const { distanceKm, travelMin, isApproximate } = estimateTravelMinutes(user, r);
 
     // Filter dishes compatible with user's diet, allergens, and optional search constraints
     const safeDishes = r.dishes.filter((d) => {
@@ -152,6 +160,7 @@ export async function searchRestaurants(user: User, input: SearchRestaurantsInpu
       priceBand: r.priceBand,
       distanceKm,
       estimatedEtaMin: minEta,
+      etaIsApproximate: isApproximate,
       safeDishCount: safeDishes.length,
       sampleSafeDishes: safeDishes.slice(0, 5).map((d) => ({
         id: d.id,
@@ -186,8 +195,15 @@ export async function getMenu(user: User, input: GetMenuInput) {
   if (!restaurant) {
     throw new CommerceError("NOT_FOUND", `Restaurant ${input.restaurantId} not found.`);
   }
+  if (restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
+    throw new CommerceError(
+      "OUT_OF_SERVICE_AREA",
+      `${restaurant.name} is in ${restaurant.city}, outside your delivery city (${user.city}).`,
+      { restaurantCity: restaurant.city, userCity: user.city },
+    );
+  }
 
-  const { distanceKm, travelMin } = estimateTravelMinutes(user, restaurant);
+  const { distanceKm, travelMin, isApproximate } = estimateTravelMinutes(user, restaurant);
   const q = input.query?.trim().toLowerCase();
 
   const dishes = restaurant.dishes
@@ -233,6 +249,7 @@ export async function getMenu(user: User, input: GetMenuInput) {
       openHours: restaurant.openHours,
       distanceKm,
       travelMin,
+      etaIsApproximate: isApproximate,
     },
     dishes,
   };
@@ -261,7 +278,7 @@ export async function viewCart(user: User) {
     };
   }
 
-  const { travelMin } = estimateTravelMinutes(user, cart.restaurant);
+  const { travelMin, isApproximate } = estimateTravelMinutes(user, cart.restaurant);
   const maxPrep = Math.max(...cart.items.map((i) => i.dish.prepMinutes));
   const totalAmount = cart.items.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
 
@@ -285,6 +302,7 @@ export async function viewCart(user: User) {
     })),
     totalAmount,
     etaMin: maxPrep + travelMin,
+    etaIsApproximate: isApproximate,
     maxTotal: cart.maxTotal,
     requiresHighValueConfirmation: totalAmount > HIGH_VALUE_THRESHOLD_INR,
   };
@@ -329,6 +347,15 @@ export async function addToCart(user: User, input: AddToCartInput) {
       }
     }
     return viewCart(user);
+  }
+
+  // Deterministic Guardrail 0: City / service area
+  if (dish.restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
+    throw new CommerceError(
+      "OUT_OF_SERVICE_AREA",
+      `${dish.restaurant.name} is in ${dish.restaurant.city}, outside your delivery city (${user.city}).`,
+      { restaurantCity: dish.restaurant.city, userCity: user.city },
+    );
   }
 
   // Deterministic Guardrail 1: Closed restaurant
@@ -379,7 +406,11 @@ export async function addToCart(user: User, input: AddToCartInput) {
     );
   }
 
-  const effectiveMaxTotal = input.maxTotal ?? existingCart?.maxTotal ?? null;
+  // Model can only lower an existing maxTotal cap, never raise it
+  const effectiveMaxTotal =
+    existingCart?.maxTotal != null && input.maxTotal !== undefined
+      ? Math.min(existingCart.maxTotal, input.maxTotal)
+      : (input.maxTotal ?? existingCart?.maxTotal ?? null);
 
   // Compute projected total before committing
   let projectedTotal = dish.price * input.quantity;
@@ -440,6 +471,13 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
     throw new CommerceError("EMPTY_CART", "Your cart is empty. Add at least one dish first.");
   }
 
+  if (cart.restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
+    throw new CommerceError(
+      "OUT_OF_SERVICE_AREA",
+      `${cart.restaurant.name} is in ${cart.restaurant.city}, outside your delivery city (${user.city}).`,
+    );
+  }
+
   if (!cart.restaurant.isOpen) {
     throw new CommerceError(
       "RESTAURANT_CLOSED",
@@ -463,11 +501,15 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
     }
   }
 
-  const effectiveMaxTotal = input.maxTotal ?? cart.maxTotal ?? null;
-  if (input.maxTotal !== undefined && input.maxTotal !== cart.maxTotal) {
+  // Model can only lower an existing maxTotal cap, never raise it
+  const effectiveMaxTotal =
+    cart.maxTotal != null && input.maxTotal !== undefined
+      ? Math.min(cart.maxTotal, input.maxTotal)
+      : (input.maxTotal ?? cart.maxTotal ?? null);
+  if (effectiveMaxTotal !== cart.maxTotal) {
     await prisma.cart.update({
       where: { id: cart.id },
-      data: { maxTotal: input.maxTotal },
+      data: { maxTotal: effectiveMaxTotal },
     });
   }
 
@@ -480,7 +522,7 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
     );
   }
 
-  const { travelMin } = estimateTravelMinutes(user, cart.restaurant);
+  const { travelMin, isApproximate } = estimateTravelMinutes(user, cart.restaurant);
   const maxPrep = Math.max(...cart.items.map((i) => i.dish.prepMinutes));
   const etaMin = maxPrep + travelMin;
   const requiresHighValue = totalAmount > HIGH_VALUE_THRESHOLD_INR;
@@ -491,17 +533,31 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
   );
   const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS);
 
-  const confirmation = await prisma.orderConfirmation.create({
-    data: {
+  // Reuse an existing unexpired, unused confirmation for the exact same cartHash
+  // so redundant preview_order calls do not wipe out recorded user approval.
+  const existingConfirmation = await prisma.orderConfirmation.findFirst({
+    where: {
       userId: user.id,
-      restaurantId: cart.restaurant.id,
       cartHash,
-      totalAmount,
-      etaMin,
-      requiresHighValue,
-      expiresAt,
+      usedAt: null,
+      expiresAt: { gt: new Date() },
     },
+    orderBy: { createdAt: "desc" },
   });
+
+  const confirmation =
+    existingConfirmation ??
+    (await prisma.orderConfirmation.create({
+      data: {
+        userId: user.id,
+        restaurantId: cart.restaurant.id,
+        cartHash,
+        totalAmount,
+        etaMin,
+        requiresHighValue,
+        expiresAt,
+      },
+    }));
 
   return {
     confirmationId: confirmation.id,
@@ -520,7 +576,10 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
     })),
     totalAmount,
     etaMin,
+    etaIsApproximate: isApproximate,
     requiresHighValueConfirmation: requiresHighValue,
+    exceedsDefaultBudget: totalAmount > user.defaultBudget,
+    defaultBudget: user.defaultBudget,
     message: requiresHighValue
       ? `Total is ₹${totalAmount} (above ₹${HIGH_VALUE_THRESHOLD_INR}). Explicit high-value confirmation is required before placing this order.`
       : `Preview ready for ₹${totalAmount} (ETA ~${etaMin} min). Confirm to place order.`,
@@ -530,6 +589,7 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
 export interface PlaceOrderInput {
   confirmationId: string;
   highValueApproved?: boolean;
+  budgetOverride?: boolean;
   requireServerUserApproval?: boolean;
 }
 
@@ -564,7 +624,14 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
     if (!cart || cart.items.length === 0 || !cart.restaurant) {
       throw new CommerceError("EMPTY_CART", "Your cart is empty.");
     }
-    if (!cart.restaurant.isOpen) {
+    if (cart.restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
+    throw new CommerceError(
+      "OUT_OF_SERVICE_AREA",
+      `${cart.restaurant.name} is in ${cart.restaurant.city}, outside your delivery city (${user.city}).`,
+    );
+  }
+
+  if (!cart.restaurant.isOpen) {
       throw new CommerceError("RESTAURANT_CLOSED", `${cart.restaurant.name} is currently closed.`);
     }
 
@@ -595,22 +662,37 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
       throw new CommerceError("BUDGET_EXCEEDED", `Total ₹${totalAmount} exceeds ₹${cart.maxTotal}.`);
     }
 
-    if (confirmation.requiresHighValue) {
-      const hvOk = input.highValueApproved === true || confirmation.highValueApproved === true;
-      if (!hvOk) {
+    if (input.requireServerUserApproval) {
+      // Genie: require server-stored user approval flags; ignore tool arguments
+      if (!confirmation.userApproved) {
+        throw new CommerceError(
+          "USER_APPROVAL_REQUIRED",
+          "Waiting for explicit user confirmation before placing the order.",
+        );
+      }
+      if (confirmation.requiresHighValue && !confirmation.highValueApproved) {
         throw new CommerceError(
           "HIGH_VALUE_APPROVAL_REQUIRED",
-          `Order total ₹${totalAmount} exceeds ₹${HIGH_VALUE_THRESHOLD_INR} and requires explicit high-value approval.`,
+          `Order total ₹${totalAmount} exceeds ₹${HIGH_VALUE_THRESHOLD_INR} and requires a separate explicit high-value approval.`,
           { totalAmount, threshold: HIGH_VALUE_THRESHOLD_INR },
         );
       }
-    }
-
-    if (input.requireServerUserApproval && !confirmation.userApproved) {
-      throw new CommerceError(
-        "USER_APPROVAL_REQUIRED",
-        "Waiting for explicit user confirmation before placing the order.",
-      );
+    } else {
+      // External MCP: require explicit high_value_approved and budget_override arguments
+      if (confirmation.requiresHighValue && input.highValueApproved !== true) {
+        throw new CommerceError(
+          "HIGH_VALUE_APPROVAL_REQUIRED",
+          `Order total ₹${totalAmount} exceeds ₹${HIGH_VALUE_THRESHOLD_INR} and requires high_value_approved: true.`,
+          { totalAmount, threshold: HIGH_VALUE_THRESHOLD_INR },
+        );
+      }
+      if (totalAmount > user.defaultBudget && input.budgetOverride !== true) {
+        throw new CommerceError(
+          "BUDGET_OVERRIDE_REQUIRED",
+          `Order total ₹${totalAmount} exceeds your default budget of ₹${user.defaultBudget}. Pass budget_override: true after user approval.`,
+          { totalAmount, defaultBudget: user.defaultBudget },
+        );
+      }
     }
 
     // Atomic single-use consumption guard against concurrent requests
@@ -645,27 +727,29 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
       },
     });
 
-    await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-    await tx.cart.update({
-      where: { id: cart.id },
-      data: { restaurantId: null, maxTotal: null },
-    });
+      await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+      await tx.cart.update({
+        where: { id: cart.id },
+        data: { restaurantId: null, maxTotal: null },
+      });
 
-    return {
-      orderId: order.id,
-      status: order.status,
-      restaurant: { id: order.restaurant.id, name: order.restaurant.name },
-      items: order.items.map((i) => ({
-        dishId: i.dishId,
-        name: i.dishName,
-        quantity: i.quantity,
-        unitPrice: i.priceAtOrder,
-      })),
-      totalAmount: order.totalAmount,
-      etaMin: order.etaMin,
-      placedAt: order.placedAt.toISOString(),
-    };
-  });
+      return {
+        orderId: order.id,
+        status: order.status,
+        restaurant: { id: order.restaurant.id, name: order.restaurant.name },
+        items: order.items.map((i) => ({
+          dishId: i.dishId,
+          name: i.dishName,
+          quantity: i.quantity,
+          unitPrice: i.priceAtOrder,
+        })),
+        totalAmount: order.totalAmount,
+        etaMin: order.etaMin,
+        placedAt: order.placedAt.toISOString(),
+      };
+    },
+    { timeout: 20_000, maxWait: 10_000 },
+  );
 }
 
 export async function trackOrder(user: User, orderId?: string) {

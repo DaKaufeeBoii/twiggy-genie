@@ -44,9 +44,11 @@ describe("Allergen normalization and conflict detection", () => {
     expect(normalizeAllergen("Prawns")).toBe("shellfish");
   });
 
-  it("detects allergen conflicts regardless of casing/plural", () => {
+  it("detects allergen conflicts regardless of casing/plural and maps nuts to both peanut and tree_nut", () => {
     expect(findAllergenConflicts(["Peanuts", "dairy"], ["gluten", "peanut"])).toEqual(["peanut"]);
     expect(findAllergenConflicts(["shellfish"], ["dairy", "soy"])).toEqual([]);
+    expect(findAllergenConflicts(["nuts"], ["peanut"])).toEqual(["peanut"]);
+    expect(findAllergenConflicts(["nuts"], ["tree_nut"])).toEqual(["tree_nut"]);
   });
 });
 
@@ -118,10 +120,14 @@ describe("ETA & affirmative reply checks", () => {
     expect(est.travelMin).toBeGreaterThanOrEqual(20);
   });
 
-  it("recognizes English and Hinglish confirmations without false positives", () => {
+  it("recognizes whole-message English and Hinglish confirmations without false positives", () => {
     expect(isAffirmativeReply("yes")).toBe(true);
+    expect(isAffirmativeReply("Yes!")).toBe(true);
     expect(isAffirmativeReply("Haan kar do")).toBe(true);
     expect(isAffirmativeReply("no, cancel it")).toBe(false);
     expect(isAffirmativeReply("make it spicy")).toBe(false);
+    expect(isAffirmativeReply("ok, but remove the naan")).toBe(false);
+    expect(isAffirmativeReply("sure, change it")).toBe(false);
+    expect(isAffirmativeReply("yes please make it two")).toBe(false);
   });
 });

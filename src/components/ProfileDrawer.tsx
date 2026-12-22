@@ -22,7 +22,15 @@ export function ProfileDrawer({
   const [diet, setDiet] = useState(user.diet);
   const [allergens, setAllergens] = useState<string[]>(user.allergens);
   const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const handleUseLocation = () => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((pos) => {
+      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+    });
+  };
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -35,7 +43,15 @@ export function ProfileDrawer({
       const res = await fetch("/api/auth/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ city, address, diet, allergens, defaultBudget }),
+        body: JSON.stringify({
+          city,
+          address,
+          lat: coords?.lat,
+          lng: coords?.lng,
+          diet,
+          allergens,
+          defaultBudget,
+        }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -74,7 +90,16 @@ export function ProfileDrawer({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">Address</label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-medium text-slate-700">Address</label>
+              <button
+                type="button"
+                onClick={handleUseLocation}
+                className="text-[11px] font-medium text-orange-600 hover:underline"
+              >
+                {coords ? `GPS (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use my location"}
+              </button>
+            </div>
             <input
               type="text"
               value={address}

@@ -97,7 +97,8 @@ export const toolExecutors = {
     runTool(() =>
       placeOrder(ctx.user, {
         confirmationId: args.confirmation_id,
-        highValueApproved: args.high_value_approved,
+        highValueApproved: ctx.enforceServerUserApproval ? undefined : args.high_value_approved,
+        budgetOverride: ctx.enforceServerUserApproval ? undefined : args.budget_override,
         requireServerUserApproval: ctx.enforceServerUserApproval ?? false,
       }),
     ),
