@@ -5,6 +5,7 @@ import {
   buildGenieSystemPrompt,
   createGenieTools,
   getGenieModel,
+  getUserOrderMemorySummary,
   recordUserApprovalFromText,
 } from "@/lib/agent";
 
@@ -40,10 +41,11 @@ export async function POST(req: Request) {
 
   // Server-side approval tracking from actual user reply
   await recordUserApprovalFromText(user.id, lastUserText);
+  const memorySummary = await getUserOrderMemorySummary(user);
 
   const result = streamText({
     model: getGenieModel(),
-    system: buildGenieSystemPrompt(user),
+    system: buildGenieSystemPrompt(user, memorySummary),
     messages: await convertToModelMessages(messages),
     tools: createGenieTools(user, true),
     stopWhen: stepCountIs(10),

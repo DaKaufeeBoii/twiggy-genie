@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { Send, Sparkles, Loader2 } from "lucide-react";
+import { Send, Sparkles, Loader2, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ToolTrace, type ToolPartDisplay } from "./ToolTrace";
 
@@ -34,14 +34,64 @@ export function ChatPanel({
   statusUpdates?: OrderStatusBanner[];
 }) {
   const [input, setInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceOut, setVoiceOut] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastSpokenIdRef = useRef<string | null>(null);
 
   const { messages, sendMessage, status, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
-    onFinish: () => {
+    onFinish: ({ message }) => {
       onToolsComplete();
+      if (voiceOut && typeof window !== "undefined" && "speechSynthesis" in window) {
+        const text = message.parts
+          .filter((p): p is { type: "text"; text: string } => p.type === "text")
+          .map((p) => p.text)
+          .join(" ")
+          .trim();
+        if (text && lastSpokenIdRef.current !== message.id) {
+          lastSpokenIdRef.current = message.id;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+        }
+      }
     },
   });
+
+  const handleToggleMic = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec || listening) return;
+    const rec = new SpeechRec();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    setListening(true);
+    rec.onresult = (evt) => {
+      const transcript = evt.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        sendMessage({ text: transcript });
+      }
+    };
+    rec.onend = () => setListening(false);
+    rec.start();
+  };
 
   const isBusy = status === "submitted" || status === "streaming";
 
@@ -71,7 +121,19 @@ export function ChatPanel({
           <Sparkles className="h-4 w-4 text-orange-600" />
           <span className="font-semibold text-slate-900">Genie Assistant</span>
         </div>
-        <span className="text-[11px] text-slate-400">Powered by Twiggy MCP tools</span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setVoiceOut((v) => !v)}
+            title={voiceOut ? "Mute voice replies" : "Read replies aloud"}
+            className={`rounded-lg p-1.5 text-xs ${
+              voiceOut ? "bg-orange-100 text-orange-700" : "text-slate-400 hover:bg-slate-100"
+            }`}
+          >
+            {voiceOut ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <span className="text-[11px] text-slate-400">Powered by Twiggy MCP tools</span>
+        </div>
       </div>
 
       <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -195,6 +257,19 @@ export function ChatPanel({
             placeholder="Ask Genie to find food, edit your cart, or track an order..."
             className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={handleToggleMic}
+            disabled={isBusy}
+            title="Voice order (en-IN)"
+            className={`inline-flex items-center justify-center rounded-xl border px-3 py-2.5 text-sm ${
+              listening
+                ? "border-red-400 bg-red-50 text-red-600"
+                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
           <button
             type="submit"
             disabled={isBusy || !input.trim()}

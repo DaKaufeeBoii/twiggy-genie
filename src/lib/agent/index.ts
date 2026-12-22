@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import type { User } from "@prisma/client";
 import { tool } from "ai";
 import { prisma } from "@/lib/db";
+import { findAllergenConflicts, isDietCompatible } from "@/lib/guardrails";
 import {
   addToCartInputSchema,
   cancelOrderInputSchema,
@@ -21,10 +22,68 @@ export function getGenieModel() {
   return provider(modelName);
 }
 
-export function buildGenieSystemPrompt(user: User): string {
+export function getIstTimeContext(now = new Date()): string {
+  const ist = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const hour = ist.getHours();
+  const timeStr = ist.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+  let period = "Late Night";
+  if (hour >= 6 && hour < 11) period = "Breakfast";
+  else if (hour >= 11 && hour < 15.5) period = "Lunch";
+  else if (hour >= 15.5 && hour < 19) period = "Evening Snacks";
+  else if (hour >= 19 && hour < 23) period = "Dinner";
+  return `${timeStr} IST (${period})`;
+}
+
+/**
+ * Summarizes frequent past orders into Genie's context, re-checking
+ * current diet, allergen, open-status, and city safety before suggesting.
+ */
+export async function getUserOrderMemorySummary(user: User): Promise<string | null> {
+  const pastOrders = await prisma.order.findMany({
+    where: { userId: user.id, status: { not: "CANCELLED" } },
+    orderBy: { placedAt: "desc" },
+    take: 10,
+    include: {
+      restaurant: true,
+      items: { include: { dish: true } },
+    },
+  });
+  if (pastOrders.length === 0) return null;
+
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const order of pastOrders) {
+    if (!order.restaurant.isOpen) continue;
+    if (order.restaurant.city.toLowerCase() !== user.city.toLowerCase()) continue;
+    for (const item of order.items) {
+      if (!isDietCompatible(user.diet, item.dish)) continue;
+      if (findAllergenConflicts(user.allergens, item.dish.allergens).length > 0) continue;
+      const key = `${order.restaurant.id}:${item.dishId}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += item.quantity;
+      } else {
+        counts.set(key, {
+          label: `${item.dishName} (${item.dishId}) from ${order.restaurant.name} (${order.restaurant.id})`,
+          count: item.quantity,
+        });
+      }
+    }
+  }
+
+  const top = [...counts.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map((x) => `${x.label} [ordered ${x.count}x]`);
+
+  return top.length > 0 ? top.join("; ") : null;
+}
+
+export function buildGenieSystemPrompt(user: User, memorySummary?: string | null): string {
   const allergens = user.allergens.length > 0 ? user.allergens.join(", ") : "none";
+  const istContext = getIstTimeContext();
   return [
     `You are Twiggy Genie, a helpful, concise food-ordering assistant for Twiggy.`,
+    `Current time: ${istContext} (tailor suggestions to the meal period when appropriate).`,
     `Authenticated user profile:`,
     `- Name: ${user.name}`,
     `- City: ${user.city}`,
@@ -32,6 +91,7 @@ export function buildGenieSystemPrompt(user: User): string {
     `- Diet: ${user.diet}`,
     `- Allergens to avoid: ${allergens}`,
     `- Default budget preference: ₹${user.defaultBudget} (use as a soft preference unless the user specifies an explicit budget cap, in which case pass max_total).`,
+    ...(memorySummary ? [`- Safe past favourites ("usuals"): ${memorySummary}`] : []),
     ``,
     `STRICT RULES:`,
     `1. Always use the provided tools to search restaurants, read menus, manage the cart, preview, place, track, or cancel orders. Never invent restaurants, dish IDs, prices, or ETAs.`,

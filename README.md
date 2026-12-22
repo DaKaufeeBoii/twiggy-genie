@@ -111,6 +111,14 @@ For **Claude Desktop** (via `mcp-remote`):
 
 ---
 
+## Good-to-Have & Bonus Features
+- **Preference Memory (G2):** Summarizes frequent past non-cancelled orders into Genie's context, re-checking diet, allergens, open status, and city before suggesting "usuals".
+- **Live Chat Order Tracking (G3):** Deduplicated SSE order status banners pushed directly into the chat view without polluting model history.
+- **IST Time-of-Day Suggestions:** Current IST time and meal period (`Breakfast`, `Lunch`, `Evening Snacks`, `Dinner`, `Late Night`) included in Genie's context.
+- **Hinglish:** Supported naturally in chat and whole-message confirmations (`haan`, `hanji`, `kar do`, `order kar do`).
+- **Voice Ordering:** Browser Web Speech API (`en-IN`) mic input and optional spoken reply toggle (`speechSynthesis`); spoken `"yes"` follows the same server-side approval rules.
+- **Group Ordering:** Expiring 2-hour share links (`/group/[token]`) where friends add items checked against their own diet/allergens and the host's city/budget limits, while only the host can preview and place the order.
+
 ## Tests & Evaluations
 
 ```bash

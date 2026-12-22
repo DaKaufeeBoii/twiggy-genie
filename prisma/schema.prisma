@@ -48,6 +48,7 @@ model User {
   cart          Cart?
   confirmations OrderConfirmation[]
   orders        Order[]
+  groupSessions GroupCartSession[]
 }
 
 model Token {
@@ -178,4 +179,15 @@ model RateLimit {
   key         String   @id
   count       Int      @default(1)
   windowStart DateTime @default(now())
+}
+
+model GroupCartSession {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }

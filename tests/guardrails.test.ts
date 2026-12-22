@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAffirmativeReply } from "@/lib/agent";
+import { getIstTimeContext, isAffirmativeReply } from "@/lib/agent";
 import { estimateTravelMinutes, haversineKm } from "@/lib/commerce";
 import {
   computeCartHash,
@@ -124,10 +124,18 @@ describe("ETA & affirmative reply checks", () => {
     expect(isAffirmativeReply("yes")).toBe(true);
     expect(isAffirmativeReply("Yes!")).toBe(true);
     expect(isAffirmativeReply("Haan kar do")).toBe(true);
+    expect(isAffirmativeReply("order kar do")).toBe(true);
+    expect(isAffirmativeReply("hanji")).toBe(true);
     expect(isAffirmativeReply("no, cancel it")).toBe(false);
     expect(isAffirmativeReply("make it spicy")).toBe(false);
     expect(isAffirmativeReply("ok, but remove the naan")).toBe(false);
     expect(isAffirmativeReply("sure, change it")).toBe(false);
     expect(isAffirmativeReply("yes please make it two")).toBe(false);
+  });
+
+  it("formats IST time-of-day meal period context", () => {
+    const ctx = getIstTimeContext(new Date("2026-12-22T07:30:00Z")); // 1:00 PM IST -> Lunch
+    expect(ctx).toContain("IST");
+    expect(ctx).toContain("Lunch");
   });
 });

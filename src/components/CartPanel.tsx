@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShoppingBag, Clock, PackageCheck, XCircle, RefreshCw, CheckCircle2 } from "lucide-react";
+import { ShoppingBag, Clock, PackageCheck, XCircle, RefreshCw, CheckCircle2, Share2 } from "lucide-react";
 
 export interface ActiveConfirmation {
   confirmationId: string;
@@ -55,7 +55,17 @@ export function CartPanel({
   onOrderStatusUpdate?: (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => void;
 }) {
   const [confirmation, setConfirmation] = useState<ActiveConfirmation | null>(null);
+  const [groupLink, setGroupLink] = useState<string | null>(null);
   const activeOrder = orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
+
+  const handleShareGroup = async () => {
+    const res = await fetch("/api/group", { method: "POST" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { sharePath: string };
+    const fullUrl = `${window.location.origin}${data.sharePath}`;
+    setGroupLink(fullUrl);
+    navigator.clipboard?.writeText(fullUrl).catch(() => {});
+  };
 
   useEffect(() => {
     fetch("/api/orders/confirm")
@@ -189,6 +199,20 @@ export function CartPanel({
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={handleShareGroup}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Share2 className="h-3.5 w-3.5" /> Share Group Order Link
+          </button>
+
+          {groupLink && (
+            <div className="rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600 break-all border border-slate-200">
+              Copied! Share: <a href={groupLink} className="text-orange-600 underline">{groupLink}</a>
+            </div>
+          )}
 
           {!confirmation ? (
             <button
