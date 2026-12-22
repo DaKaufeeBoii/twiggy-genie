@@ -32,6 +32,17 @@ export function ProfileDrawer({
     });
   };
 
+  const handleGeocodeAddress = async () => {
+    if (!address.trim()) return;
+    const res = await fetch(
+      `/api/geocode?q=${encodeURIComponent(address)}&city=${encodeURIComponent(city)}`,
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { lat: number; lng: number };
+      setCoords({ lat: data.lat, lng: data.lng });
+    }
+  };
+
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
   };
@@ -92,13 +103,22 @@ export function ProfileDrawer({
           <div>
             <div className="flex items-center justify-between">
               <label className="block text-xs font-medium text-slate-700">Address</label>
-              <button
-                type="button"
-                onClick={handleUseLocation}
-                className="text-[11px] font-medium text-orange-600 hover:underline"
-              >
-                {coords ? `GPS (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use my location"}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleGeocodeAddress}
+                  className="text-[11px] font-medium text-slate-600 hover:underline"
+                >
+                  Find coords
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUseLocation}
+                  className="text-[11px] font-medium text-orange-600 hover:underline"
+                >
+                  {coords ? `GPS (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use my location"}
+                </button>
+              </div>
             </div>
             <input
               type="text"

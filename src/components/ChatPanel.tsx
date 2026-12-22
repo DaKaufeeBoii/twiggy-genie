@@ -71,8 +71,11 @@ export function ChatPanel({
     type SpeechRecInstance = {
       lang: string;
       interimResults: boolean;
+      continuous: boolean;
       maxAlternatives: number;
-      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onresult: (e: {
+        results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+      }) => void;
       onerror: (e: { error: string }) => void;
       onend: () => void;
       start: () => void;
@@ -92,13 +95,24 @@ export function ChatPanel({
       const rec = new SpeechRec();
       recognitionRef.current = rec;
       rec.lang = "en-IN";
-      rec.interimResults = false;
+      rec.interimResults = true;
+      rec.continuous = false;
       rec.maxAlternatives = 1;
       setListening(true);
       rec.onresult = (evt) => {
-        const transcript = evt.results?.[0]?.[0]?.transcript?.trim();
+        let combined = "";
+        let isFinal = false;
+        for (let i = 0; i < evt.results.length; i++) {
+          combined += evt.results[i][0].transcript;
+          if (evt.results[i].isFinal) isFinal = true;
+        }
+        const transcript = combined.trim();
         if (transcript) {
-          sendMessage({ text: transcript });
+          setInput(transcript);
+          if (isFinal) {
+            setInput("");
+            sendMessage({ text: transcript });
+          }
         }
       };
       rec.onerror = (evt) => {
