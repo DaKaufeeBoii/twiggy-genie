@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveUserFromRequest } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { computeCartHash } from "@/lib/guardrails";
 
 const confirmSchema = z.object({
   confirmationId: z.string().uuid(),
@@ -13,16 +14,31 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const active = await prisma.orderConfirmation.findFirst({
-    where: {
-      userId: user.id,
-      usedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  const [active, cart] = await Promise.all([
+    prisma.orderConfirmation.findFirst({
+      where: {
+        userId: user.id,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.cart.findUnique({
+      where: { userId: user.id },
+      include: { items: true },
+    }),
+  ]);
 
-  if (!active) {
+  if (!active || !cart || !cart.restaurantId || cart.items.length === 0) {
+    return NextResponse.json({ confirmation: null });
+  }
+
+  const currentHash = computeCartHash(
+    cart.restaurantId,
+    cart.items.map((i) => ({ dishId: i.dishId, quantity: i.quantity })),
+    cart.maxTotal,
+  );
+  if (currentHash !== active.cartHash) {
     return NextResponse.json({ confirmation: null });
   }
 

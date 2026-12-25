@@ -60,7 +60,12 @@ export function McpConnectModal({ onClose }: { onClose: () => void }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#E8E1D8] bg-white p-6 shadow-2xl space-y-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Connect an AI Assistant (MCP)"
+        className="w-full max-w-lg rounded-2xl border border-[#E8E1D8] bg-white p-6 shadow-2xl space-y-4"
+      >
         <div className="flex items-start justify-between gap-2 border-b border-[#E8E1D8] pb-3">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#174C3A]/10 text-[#174C3A]">

@@ -131,7 +131,12 @@ export function ProfileDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full w-full max-w-sm flex-col border-l border-[#E7E4DC] bg-white p-6 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Dietary and delivery profile"
+        className="flex h-full w-full max-w-sm flex-col border-l border-[#E7E4DC] bg-white p-6 shadow-2xl"
+      >
         <div className="mb-5 flex items-center justify-between border-b border-[#E7E4DC] pb-4">
           <div>
             <h3 className="font-display text-lg font-bold text-[#141413]">Dietary &amp; Delivery Profile</h3>

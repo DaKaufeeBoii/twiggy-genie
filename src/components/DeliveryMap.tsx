@@ -9,6 +9,7 @@ interface RouteApiPayload {
   restaurantLocation: { lat: number; lng: number };
   deliveryLocation: { lat: number; lng: number };
   riderPosition: { lat: number; lng: number };
+  orderStatus?: string | null;
   isApproximate: boolean;
   source: "osrm" | "haversine";
   distanceKm: number;
@@ -172,8 +173,8 @@ export function DeliveryMap({
         dashArray: route.source === "haversine" ? "6 6" : undefined,
       }).addTo(layer);
 
-      // Rider dot when tracking an active order
-      if (orderId) {
+      // Rider dot only while an order is actively in progress
+      if (orderId && route.orderStatus !== "DELIVERED" && route.orderStatus !== "CANCELLED") {
         L.circleMarker([route.riderPosition.lat, route.riderPosition.lng], {
           radius: 6,
           color: "#141413",
@@ -185,7 +186,7 @@ export function DeliveryMap({
           .addTo(layer);
       }
 
-      map.fitBounds(poly.getBounds(), { padding: [22, 22] });
+      map.fitBounds(poly.getBounds(), { padding: [34, 34], maxZoom: 15 });
     }
 
     void draw();

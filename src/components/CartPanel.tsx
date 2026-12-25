@@ -501,7 +501,12 @@ export function CartPanel({
           <div className="text-xs text-[#5C5852]">
             <div className="font-semibold text-[#141413]">{activeOrder.restaurant.name}</div>
             <div className="font-mono text-[11px] tabular-nums">
-              ₹{activeOrder.totalAmount} • ETA ~{activeOrder.etaMin} min
+              ₹{activeOrder.totalAmount}
+              {activeOrder.status === "DELIVERED"
+                ? " • Delivered"
+                : activeOrder.status === "CANCELLED"
+                  ? " • Cancelled"
+                  : ` • ETA ~${activeOrder.etaMin} min`}
             </div>
           </div>
 
