@@ -186,6 +186,11 @@ export const trackOrderOutputSchema = placeOrderOutputSchema.extend({
   canCancel: z.boolean(),
   cancelledAt: z.string().nullable(),
   deliveredAt: z.string().nullable(),
+  routeDistanceKm: z.number().optional(),
+  routeDurationMin: z.number().optional(),
+  routeSource: z.enum(["osrm", "haversine"]).optional(),
+  deliveryLocation: z.object({ lat: z.number(), lng: z.number() }).optional(),
+  restaurantLocation: z.object({ lat: z.number(), lng: z.number() }).optional(),
 });
 
 export const cancelOrderOutputSchema = z.object({

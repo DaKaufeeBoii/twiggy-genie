@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Loader2, MapPin, Search, CheckCircle2, AlertCircle } from "lucide-react";
+import { X, Loader2, MapPin, Search, CheckCircle2, AlertCircle, Map as MapIcon } from "lucide-react";
 import type { UserProfile } from "./AuthModal";
+import { DeliveryMap } from "./DeliveryMap";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
 const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
@@ -23,6 +24,7 @@ export function ProfileDrawer({
   const [allergens, setAllergens] = useState<string[]>(user.allergens);
   const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [showMapPicker, setShowMapPicker] = useState(false);
   const [geoLoading, setGeoLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -193,6 +195,30 @@ export function ProfileDrawer({
               onChange={(e) => setAddress(e.target.value)}
               className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 text-sm focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             />
+            <button
+              type="button"
+              onClick={() => setShowMapPicker((v) => !v)}
+              className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#174C3A] hover:underline"
+            >
+              <MapIcon className="h-3 w-3" />
+              {showMapPicker ? "Hide map picker" : "Pick exact pin on map"}
+            </button>
+            {showMapPicker && (
+              <div className="mt-2">
+                <DeliveryMap
+                  pickMode
+                  heightClass="h-44"
+                  initialCenter={coords ?? undefined}
+                  onPickLocation={(c) => {
+                    setCoords(c);
+                    setFeedback({
+                      ok: true,
+                      msg: `Pinned delivery location (${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}).`,
+                    });
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           <div>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({

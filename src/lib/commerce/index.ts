@@ -9,6 +9,7 @@ import {
   isDietCompatible,
   wrapUntrustedText,
 } from "../guardrails";
+import { getBestRoute } from "../routing";
 import { canCancelOrder, syncOrderStatus } from "../simulator";
 
 export type CommerceErrorCode =
@@ -769,6 +770,11 @@ export async function trackOrder(user: User, orderId?: string) {
   }
 
   const synced = await syncOrderStatus(order);
+  const fallback = getCityCoordinates(user.city);
+  const deliveryLocation = { lat: user.lat ?? fallback.lat, lng: user.lng ?? fallback.lng };
+  const restaurantLocation = { lat: synced.restaurant.lat, lng: synced.restaurant.lng };
+  const route = await getBestRoute(restaurantLocation, deliveryLocation);
+
   return {
     orderId: synced.id,
     status: synced.status as OrderStatus,
@@ -785,6 +791,11 @@ export async function trackOrder(user: User, orderId?: string) {
     placedAt: synced.placedAt.toISOString(),
     cancelledAt: synced.cancelledAt?.toISOString() ?? null,
     deliveredAt: synced.deliveredAt?.toISOString() ?? null,
+    routeDistanceKm: route.distanceKm,
+    routeDurationMin: route.durationMin,
+    routeSource: route.source,
+    deliveryLocation,
+    restaurantLocation,
   };
 }
 

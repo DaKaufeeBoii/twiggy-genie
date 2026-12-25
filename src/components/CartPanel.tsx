@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   Check,
 } from "lucide-react";
+import { DeliveryMap } from "./DeliveryMap";
 import { RollingCounter } from "./ui/RollingCounter";
 import { SlideCommit } from "./ui/SlideCommit";
 
@@ -503,6 +504,10 @@ export function CartPanel({
               ₹{activeOrder.totalAmount} • ETA ~{activeOrder.etaMin} min
             </div>
           </div>
+
+          {activeOrder.status !== "CANCELLED" && (
+            <DeliveryMap orderId={activeOrder.orderId} heightClass="h-40" />
+          )}
 
           {activeOrder.status !== "CANCELLED" && (
             <div className="space-y-2 pl-0.5">

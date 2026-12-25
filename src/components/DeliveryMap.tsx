@@ -1,0 +1,228 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { Map as LeafletMap, LayerGroup } from "leaflet";
+import { Navigation, MapPin } from "lucide-react";
+
+interface RouteApiPayload {
+  restaurant: { id: string; name: string };
+  restaurantLocation: { lat: number; lng: number };
+  deliveryLocation: { lat: number; lng: number };
+  riderPosition: { lat: number; lng: number };
+  isApproximate: boolean;
+  source: "osrm" | "haversine";
+  distanceKm: number;
+  durationMin: number;
+  geometry: Array<[number, number]>;
+}
+
+export function DeliveryMap({
+  orderId,
+  restaurantId,
+  heightClass = "h-44",
+  pickMode = false,
+  initialCenter,
+  onPickLocation,
+}: {
+  orderId?: string;
+  restaurantId?: string;
+  heightClass?: string;
+  pickMode?: boolean;
+  initialCenter?: { lat: number; lng: number };
+  onPickLocation?: (coords: { lat: number; lng: number }) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<LeafletMap | null>(null);
+  const layerRef = useRef<LayerGroup | null>(null);
+  const [route, setRoute] = useState<RouteApiPayload | null>(null);
+  const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Fetch OSRM route when displaying an order or restaurant cart
+  useEffect(() => {
+    if (pickMode) return;
+    if (!orderId && !restaurantId) return;
+    const qs = orderId
+      ? `orderId=${encodeURIComponent(orderId)}`
+      : `restaurantId=${encodeURIComponent(restaurantId!)}`;
+    let cancelled = false;
+    fetch(`/api/route?${qs}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Route unavailable"))))
+      .then((data: RouteApiPayload) => {
+        if (!cancelled) {
+          setRoute(data);
+          setError(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError("Map route unavailable");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, restaurantId, pickMode]);
+
+  // Initialize Leaflet map client-side only
+  useEffect(() => {
+    let active = true;
+    let mapInstance: LeafletMap | null = null;
+
+    async function init() {
+      if (!containerRef.current || mapRef.current) return;
+      const L = (await import("leaflet")).default;
+      if (!active || !containerRef.current) return;
+
+      const center: [number, number] = initialCenter
+        ? [initialCenter.lat, initialCenter.lng]
+        : route
+          ? [route.deliveryLocation.lat, route.deliveryLocation.lng]
+          : [12.9716, 77.5946];
+
+      mapInstance = L.map(containerRef.current, {
+        center,
+        zoom: 13,
+        zoomControl: false,
+        attributionControl: false,
+      });
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18,
+      }).addTo(mapInstance);
+
+      layerRef.current = L.layerGroup().addTo(mapInstance);
+      mapRef.current = mapInstance;
+
+      if (pickMode && onPickLocation) {
+        mapInstance.on("click", (e) => {
+          const coords = { lat: e.latlng.lat, lng: e.latlng.lng };
+          setPicked(coords);
+          onPickLocation(coords);
+        });
+      }
+    }
+
+    void init();
+
+    return () => {
+      active = false;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        layerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickMode]);
+
+  // Draw route polyline and markers whenever route or picked location changes
+  useEffect(() => {
+    async function draw() {
+      const map = mapRef.current;
+      const layer = layerRef.current;
+      if (!map || !layer) return;
+      const L = (await import("leaflet")).default;
+      layer.clearLayers();
+
+      if (pickMode) {
+        const pt = picked ?? initialCenter;
+        if (pt) {
+          L.circleMarker([pt.lat, pt.lng], {
+            radius: 8,
+            color: "#174C3A",
+            fillColor: "#174C3A",
+            fillOpacity: 0.9,
+            weight: 2,
+          })
+            .bindTooltip("Delivery pin")
+            .addTo(layer);
+          map.setView([pt.lat, pt.lng], 14);
+        }
+        return;
+      }
+
+      if (!route) return;
+
+      // Restaurant pin (saffron)
+      L.circleMarker([route.restaurantLocation.lat, route.restaurantLocation.lng], {
+        radius: 7,
+        color: "#FFFFFF",
+        fillColor: "#FF5A1F",
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindTooltip(route.restaurant.name)
+        .addTo(layer);
+
+      // Delivery pin (forest green)
+      L.circleMarker([route.deliveryLocation.lat, route.deliveryLocation.lng], {
+        radius: 7,
+        color: "#FFFFFF",
+        fillColor: "#174C3A",
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindTooltip(route.isApproximate ? "Delivery (city center)" : "Your location")
+        .addTo(layer);
+
+      // Route polyline
+      const poly = L.polyline(route.geometry, {
+        color: "#FF5A1F",
+        weight: 4,
+        opacity: 0.9,
+        dashArray: route.source === "haversine" ? "6 6" : undefined,
+      }).addTo(layer);
+
+      // Rider dot when tracking an active order
+      if (orderId) {
+        L.circleMarker([route.riderPosition.lat, route.riderPosition.lng], {
+          radius: 6,
+          color: "#141413",
+          fillColor: "#FBBF24",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindTooltip("Delivery partner")
+          .addTo(layer);
+      }
+
+      map.fitBounds(poly.getBounds(), { padding: [22, 22] });
+    }
+
+    void draw();
+  }, [route, picked, pickMode, initialCenter, orderId]);
+
+  if (error) {
+    return (
+      <div className="rounded-xl border border-[#E8E1D8] bg-[#FAF7F2] px-3 py-2 text-[11px] text-[#6B7280]">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#E8E1D8] bg-[#FAF7F2]">
+      <div ref={containerRef} className={`w-full ${heightClass} z-0`} />
+      {!pickMode && route && (
+        <div className="flex items-center justify-between border-t border-[#E8E1D8] bg-white px-2.5 py-1.5 text-[10px] text-[#4B5563]">
+          <span className="inline-flex items-center gap-1 font-medium text-[#1F2937]">
+            <Navigation className="h-3 w-3 text-[#FF5A1F]" />
+            {route.distanceKm} km road • ~{route.durationMin}m drive
+          </span>
+          <span className="rounded-full bg-[#174C3A]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#174C3A]">
+            {route.source}
+          </span>
+        </div>
+      )}
+      {pickMode && (
+        <div className="flex items-center gap-1 border-t border-[#E8E1D8] bg-white px-2.5 py-1.5 text-[10px] text-[#6B7280]">
+          <MapPin className="h-3 w-3 text-[#174C3A]" />
+          <span>
+            {picked
+              ? `Pinned: ${picked.lat.toFixed(4)}, ${picked.lng.toFixed(4)}`
+              : "Click anywhere on the map to drop your delivery pin"}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
