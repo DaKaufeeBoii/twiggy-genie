@@ -357,7 +357,7 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
                   onClick={() => void performAuth("login", { email: "demo@twiggy.app", password: "twiggy123" })}
                   className="w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] py-2 text-xs font-semibold text-[#141413] transition-colors hover:bg-[#F4F1EA] disabled:opacity-50"
                 >
-                  One-click Demo User (Bengaluru • Veg • No Peanut)
+                  One-click Demo Account (demo@twiggy.app)
                 </button>
               )}
             </form>

@@ -175,7 +175,7 @@ export function ChatPanel({
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || showScrollBtn) return;
+    if (!el || showScrollBtn || messages.length === 0) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [messages, status, showScrollBtn]);
 
@@ -462,12 +462,12 @@ export function ChatPanel({
       </div>
 
       {/* Scroll to bottom FAB */}
-      {showScrollBtn && (
+      {showScrollBtn && messages.length > 0 && (
         <button
           type="button"
           onClick={scrollToBottom}
           aria-label="Scroll to latest message"
-          className="absolute bottom-28 right-5 inline-flex items-center gap-1 rounded-full border border-[#E7E4DC] bg-white px-3 py-1.5 text-[11px] font-medium text-[#141413] shadow-md hover:bg-[#FAF8F4]"
+          className="absolute bottom-36 right-5 inline-flex items-center gap-1 rounded-full border border-[#E7E4DC] bg-white px-3 py-1.5 text-[11px] font-medium text-[#141413] shadow-md hover:bg-[#FAF8F4]"
         >
           <ArrowDown className="h-3.5 w-3.5" /> Latest
         </button>
