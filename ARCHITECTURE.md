@@ -50,6 +50,17 @@ An LLM prompt alone cannot guarantee that an order is never placed without previ
 
 ---
 
-## 4. Serverless-Safe Order Simulator & Chat Tracking
+## 4. Serverless-Safe Order Simulator, Chat Tracking & Live Route Map
 
-Instead of `setTimeout` or background workers that terminate in serverless environments, `deriveOrderStatus` computes the current status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) deterministically from `placedAt` and `cancelledAt` timestamps, syncing to Postgres on read (`track_order`, `/api/orders/[id]/stream`, `cancel_order`). The UI subscribes to `/api/orders/[id]/stream` (SSE) and pushes deduplicated status banners into the chat view without polluting model history.
+Instead of `setTimeout` or background workers that terminate in serverless environments, `deriveOrderStatus` computes the current status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) deterministically from `placedAt` and `cancelledAt` timestamps, syncing to Postgres on read (`track_order`, `/api/orders/[id]/stream`, `cancel_order`).
+
+- **Live Chat Tracking (G3):** The UI subscribes to `/api/orders/[id]/stream` (SSE) and pushes deduplicated status banners into the chat view without polluting model history.
+- **Real-Time Delivery Route Map:** `src/lib/routing.ts` fetches driving routes from **OSRM** (`router.project-osrm.org`, 3s timeout) with automatic Haversine fallback, exposed via `/api/route` (rendered in `DeliveryMap.tsx` with Leaflet + OpenStreetMap tiles) and additive optional fields on `track_order` (`routeDistanceKm`, `routeDurationMin`, `routeSource`, `deliveryLocation`, `restaurantLocation`).
+
+---
+
+## 5. How the Agent Decides to Ask vs. Act (Walkthrough)
+
+1. **Ask (1 clarifying question):** When the request is genuinely ambiguous (e.g., `"something nice"`, or `"make it two"` with an empty cart) so Genie never guesses blindly.
+2. **Act (tool chain → preview):** When the request is specific enough, Genie searches matching open restaurants, adds the best safe dish, and immediately calls `preview_order` in the same turn.
+3. **Stop & Confirm:** On `preview_order`, `USER_APPROVAL_REQUIRED`, or `HIGH_VALUE_APPROVAL_REQUIRED` (> ₹2,000), Genie **stops calling tools** and asks the user for explicit approval rather than looping or retrying `place_order`.

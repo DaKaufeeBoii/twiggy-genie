@@ -49,11 +49,17 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for full design details, security bound
 3. **Review the preview:** Genie checks diet/allergen/budget guardrails in code and shows an itemized preview with ETA.
 4. **Confirm & track:** Reply `"yes"` (or click **Confirm Order**; orders > ₹2,000 require a second confirmation), then watch live status updates in chat and the right panel.
 
+## Live Links
+- **Web App (Genie):** https://twiggy-genie-olive-nine.vercel.app
+- **Remote MCP Endpoint:** `https://twiggy-genie-olive-nine.vercel.app/mcp`
+- **Eval Token Endpoint:** `https://twiggy-genie-olive-nine.vercel.app/api/eval/token`
+- **Dataset:** Committed under `data/raw/twiggy_genie_v1/` (120 restaurants, 3,000 dishes, 40 sample intents).
+
 ## Getting a Test Token & Connecting MCP Clients
 
-### 1. Generate a per-user Bearer token
+### 1. Generate a per-user Bearer token (Production)
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://twiggy-genie-olive-nine.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -61,11 +67,12 @@ Response:
 ```json
 { "token": "twg_..." }
 ```
+Pass this token on every `/mcp` request as the HTTP header `Authorization: Bearer <token>`.
 
 ### 2. Connect with MCP Inspector
 1. Run `npx @modelcontextprotocol/inspector`
 2. Select **Streamable HTTP**
-3. URL: `http://localhost:3000/mcp` (or your deployed `https://<domain>/mcp`)
+3. URL: `https://twiggy-genie-olive-nine.vercel.app/mcp`
 4. Header: `Authorization: Bearer <token>`
 
 ### 3. Connect with Claude Desktop / Cursor
@@ -74,7 +81,7 @@ For **Cursor** (`~/.cursor/mcp.json`):
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "https://<your-deployment-domain>/mcp",
+      "url": "https://twiggy-genie-olive-nine.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <token>"
       }
@@ -91,7 +98,7 @@ For **Claude Desktop** (via `mcp-remote`):
       "args": [
         "-y",
         "mcp-remote",
-        "https://<your-deployment-domain>/mcp",
+        "https://twiggy-genie-olive-nine.vercel.app/mcp",
         "--header",
         "Authorization: Bearer <token>"
       ]
@@ -124,6 +131,7 @@ For **Claude Desktop** (via `mcp-remote`):
 - **Hinglish:** Supported naturally in chat and whole-message confirmations (`haan`, `hanji`, `kar do`, `order kar do`).
 - **Voice Ordering:** Browser Web Speech API (`en-IN`) mic input and optional spoken reply toggle (`speechSynthesis`); spoken `"yes"` follows the same server-side approval rules.
 - **Group Ordering:** Expiring 2-hour share links (`/group/[token]`) where friends add items checked against their own diet/allergens and the host's city/budget limits, while only the host can preview and place the order.
+- **Live Delivery Route Map & Geocoding (India):** Free OpenStreetMap Nominatim geocoding (`/api/geocode`), Leaflet click-to-pin delivery address picker in Profile, and real-time **OSRM driving routes** (`/api/route` + additive `track_order` MCP fields) with automatic Haversine fallback.
 
 ## Tests & Evaluations
 
