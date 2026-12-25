@@ -2,16 +2,37 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { Send, Sparkles, Loader2, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
+import {
+  Send,
+  Sparkles,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Square,
+  Copy,
+  Check,
+  ArrowDown,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { OrderPreviewCard, type PreviewOrderData } from "./OrderPreviewCard";
 import { ToolTrace, type ToolPartDisplay } from "./ToolTrace";
+import { BlurText } from "./ui/BlurText";
+import { ShinyText } from "./ui/ShinyText";
 
-const QUICK_PROMPTS = [
+const WELCOME_PROMPTS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
   "Show me top rated restaurants near me",
   "Kuch light aur healthy under ₹250 batao",
-  "Make it two",
-  "Yes",
+];
+
+const QUICK_CHIPS = [
+  { label: "Make it two", text: "Make it two" },
+  { label: "/preview", text: "Preview my order" },
+  { label: "/cart", text: "Show my cart" },
+  { label: "/track", text: "Track my latest order" },
+  { label: "Yes", text: "Yes" },
 ];
 
 export interface OrderStatusBanner {
@@ -27,21 +48,26 @@ export function ChatPanel({
   externalMessage,
   onClearExternalMessage,
   statusUpdates = [],
+  onOpenCartTab,
 }: {
   onToolsComplete: () => void;
   externalMessage: string | null;
   onClearExternalMessage: () => void;
   statusUpdates?: OrderStatusBanner[];
+  onOpenCartTab?: () => void;
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceOut, setVoiceOut] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
-  const { messages, sendMessage, status, error } = useChat({
+  const { messages, sendMessage, status, error, stop } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
     onFinish: ({ message }) => {
       onToolsComplete();
@@ -87,7 +113,9 @@ export function ChatPanel({
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setVoiceError("Voice input is not supported in this browser. Please use Chrome or Edge over HTTPS/localhost.");
+      setVoiceError(
+        "Voice input is not supported in this browser. Please use Chrome or Edge over HTTPS/localhost.",
+      );
       return;
     }
 
@@ -146,11 +174,42 @@ export function ChatPanel({
   }, [externalMessage, isBusy, sendMessage, onClearExternalMessage]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, status]);
+    const el = scrollRef.current;
+    if (!el || showScrollBtn) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [messages, status, showScrollBtn]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Auto-grow textarea height
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(132, ta.scrollHeight)}px`;
+  }, [input]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBtn(distanceFromBottom > 120);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    setShowScrollBtn(false);
+  };
+
+  const handleCopy = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+    });
+  };
+
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
     const trimmed = input.trim();
     if (!trimmed || isBusy) return;
     setInput("");
@@ -158,50 +217,101 @@ export function ChatPanel({
   };
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+    <div className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-[#E7E4DC] bg-white shadow-[0_1px_3px_rgba(20,20,19,0.04)]">
+      {/* Panel Header */}
+      <div className="flex items-center justify-between border-b border-[#E7E4DC] bg-white/90 px-4 py-3 backdrop-blur-sm">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-orange-600" />
-          <span className="font-semibold text-slate-900">Genie Assistant</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#FFF1EB] text-[#FF5A1F]">
+            <Sparkles className="h-3.5 w-3.5" />
+          </span>
+          <span className="font-display text-sm font-bold text-[#141413]">Genie Assistant</span>
+          {isBusy && (
+            <span className="ml-1 hidden rounded-full bg-[#FFF1EB] px-2 py-0.5 text-[10px] font-semibold text-[#E54912] sm:inline">
+              live
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setVoiceOut((v) => !v)}
             title={voiceOut ? "Mute voice replies" : "Read replies aloud"}
-            className={`rounded-lg p-1.5 text-xs ${
-              voiceOut ? "bg-orange-100 text-orange-700" : "text-slate-400 hover:bg-slate-100"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              voiceOut
+                ? "border-[#FF5A1F]/40 bg-[#FFF1EB] text-[#E54912]"
+                : "border-[#E7E4DC] bg-[#FAF8F4] text-[#5C5852] hover:bg-[#F4F1EA]"
             }`}
           >
-            {voiceOut ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            {voiceOut ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{voiceOut ? "Voice on" : "Voice"}</span>
           </button>
-          <span className="text-[11px] text-slate-400">Powered by Twiggy MCP tools</span>
         </div>
       </div>
 
-      <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
+      {/* Message Stream */}
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 space-y-4 overflow-y-auto px-4 py-5"
+      >
         {messages.length === 0 && (
-          <div className="mx-auto max-w-lg py-6 text-center space-y-4">
-            <h3 className="text-base font-semibold text-slate-900">What are you craving today?</h3>
-            <p className="text-xs text-slate-500">
-              Genie respects your diet, allergens, and budget in code—and always previews before placing an order.
-            </p>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left text-xs text-slate-700 space-y-1.5">
-              <div className="font-semibold text-slate-900">How to order in 4 steps:</div>
-              <ol className="list-decimal list-inside space-y-1">
-                <li>Check your <strong>City, Diet &amp; Allergens</strong> in <strong>Profile</strong> (top right).</li>
-                <li>Ask Genie what you want (text, Hinglish, or tap the mic in Chrome/Edge).</li>
-                <li>Review the <strong>itemized preview</strong> and ETA in chat or the right panel.</li>
-                <li>Reply <strong>&ldquo;yes&rdquo;</strong> (or click <strong>Confirm Order</strong>) to place &amp; track live.</li>
+          <div className="mx-auto max-w-lg py-6 text-center space-y-5">
+            <div className="space-y-2">
+              <h2 className="font-display text-2xl font-bold text-[#141413]">
+                <BlurText text="What are you craving today?" />
+              </h2>
+              <p className="text-xs leading-relaxed text-[#5C5852]">
+                Genie checks your diet, allergens, city, and budget in code—and always previews before placing an order.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#E7E4DC] bg-[#FAF8F4] p-4 text-left text-xs text-[#5C5852] space-y-2">
+              <div className="font-display text-xs font-bold uppercase tracking-wider text-[#8A847A]">
+                How to order in 4 steps
+              </div>
+              <ol className="space-y-1.5">
+                <li className="flex items-start gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
+                    1
+                  </span>
+                  <span>
+                    Check your <strong className="text-[#141413]">City, Diet &amp; Allergens</strong> in <strong className="text-[#141413]">Profile</strong>.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
+                    2
+                  </span>
+                  <span>
+                    Ask Genie in English, Hinglish, or tap the <strong className="text-[#141413]">mic</strong> (Chrome/Edge).
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
+                    3
+                  </span>
+                  <span>
+                    Review the <strong className="text-[#141413]">itemized preview card</strong> and ETA.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
+                    4
+                  </span>
+                  <span>
+                    Reply <strong className="text-[#141413]">&ldquo;yes&rdquo;</strong> or click <strong className="text-[#141413]">Confirm Order</strong> to track live.
+                  </span>
+                </li>
               </ol>
             </div>
+
             <div className="flex flex-wrap justify-center gap-2">
-              {QUICK_PROMPTS.slice(0, 3).map((q) => (
+              {WELCOME_PROMPTS.map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => sendMessage({ text: q })}
-                  className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 hover:border-orange-300 hover:bg-orange-50"
+                  className="rounded-full border border-[#E7E4DC] bg-white px-3.5 py-2 text-xs font-medium text-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-[#FF5A1F]/50 hover:bg-[#FFF1EB]"
                 >
                   {q}
                 </button>
@@ -214,7 +324,11 @@ export function ChatPanel({
           const textParts = m.parts.filter(
             (p): p is { type: "text"; text: string } => p.type === "text",
           );
+          const combinedText = textParts.map((t) => t.text).join("\n").trim();
+
           const toolParts: ToolPartDisplay[] = [];
+          let latestPreview: PreviewOrderData | null = null;
+
           for (const p of m.parts) {
             if (p.type.startsWith("tool-") || p.type === "dynamic-tool") {
               const tp = p as unknown as {
@@ -225,36 +339,83 @@ export function ChatPanel({
                 input?: unknown;
                 output?: unknown;
               };
+              const toolName = tp.toolName ?? tp.type.replace(/^tool-/, "");
               toolParts.push({
                 toolCallId: tp.toolCallId,
-                toolName: tp.toolName ?? tp.type.replace(/^tool-/, ""),
+                toolName,
                 state: tp.state,
                 input: tp.input,
                 output: tp.output,
               });
+
+              if (toolName === "preview_order" && tp.output) {
+                const res = tp.output as { ok?: boolean; data?: PreviewOrderData };
+                if (res.ok && res.data?.confirmationId) {
+                  latestPreview = res.data;
+                }
+              }
             }
           }
 
           return (
             <div
               key={m.id}
-              className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`group flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
+                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm sm:max-w-[82%] ${
                   m.role === "user"
-                    ? "bg-orange-600 text-white"
-                    : "bg-slate-100 text-slate-900"
+                    ? "bg-[#141413] text-white"
+                    : "border border-[#E7E4DC] bg-[#FAF8F4]/70 text-[#141413]"
                 }`}
               >
                 {m.role === "assistant" && toolParts.length > 0 && (
                   <ToolTrace parts={toolParts} />
                 )}
-                {textParts.map((tp, idx) => (
-                  <div key={idx} className="whitespace-pre-wrap leading-relaxed">
-                    {tp.text}
+
+                {m.role === "assistant" && latestPreview && (
+                  <OrderPreviewCard
+                    preview={latestPreview}
+                    onQuickApprove={() => {
+                      if (latestPreview?.requiresHighValueConfirmation && onOpenCartTab) {
+                        onOpenCartTab();
+                      } else {
+                        sendMessage({ text: "Yes" });
+                      }
+                    }}
+                  />
+                )}
+
+                {m.role === "user" ? (
+                  <div className="whitespace-pre-wrap leading-relaxed">{combinedText}</div>
+                ) : (
+                  combinedText && (
+                    <div className="chat-markdown leading-relaxed">
+                      <ReactMarkdown>{combinedText}</ReactMarkdown>
+                    </div>
+                  )
+                )}
+
+                {m.role === "assistant" && combinedText && (
+                  <div className="mt-1.5 flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(m.id, combinedText)}
+                      title="Copy reply"
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[#8A847A] hover:bg-[#F4F1EA] hover:text-[#141413]"
+                    >
+                      {copiedId === m.id ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" /> Copy
+                        </>
+                      )}
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
             </div>
           );
@@ -263,82 +424,124 @@ export function ChatPanel({
         {statusUpdates.map((u) => (
           <div
             key={u.key}
-            className="mx-auto flex max-w-md items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-900"
+            className="mx-auto flex max-w-md items-center justify-between gap-3 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
           >
-            <span>
-              <strong>{u.restaurantName}</strong>: Order status updated to{" "}
+            <span className="truncate">
+              <strong>{u.restaurantName}</strong> →{" "}
               <span className="font-semibold">{u.status.replace(/_/g, " ")}</span>
             </span>
-            <span className="text-[11px] text-emerald-700">~{u.etaMin} min</span>
+            <span className="shrink-0 font-mono text-[11px] text-emerald-700 tabular-nums">
+              ~{u.etaMin}m
+            </span>
           </div>
         ))}
 
         {isBusy && (
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-600" />
-            <span>Genie is thinking...</span>
+          <div className="flex items-center gap-2 px-1 text-xs">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF5A1F]" />
+            <ShinyText text="Checking menus & safety guardrails..." />
           </div>
         )}
 
         {error && (
-          <div className="rounded-lg bg-red-50 p-3 text-xs text-red-700">
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
             {error.message || "Something went wrong. Check your GEMINI_API_KEY."}
           </div>
         )}
         {voiceError && (
-          <div className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
             {voiceError}
           </div>
         )}
         {listening && (
-          <div className="rounded-lg bg-orange-50 p-2 text-xs font-medium text-orange-700">
-            Listening... speak your order now (tap mic again to stop).
+          <div className="flex items-center gap-2 rounded-xl border border-[#FF5A1F]/30 bg-[#FFF1EB] p-2.5 text-xs font-medium text-[#E54912]">
+            <span className="h-2 w-2 animate-ping rounded-full bg-[#FF5A1F]" />
+            <span>Listening... speak your order now (tap mic again to stop).</span>
           </div>
         )}
       </div>
 
-      <div className="border-t border-slate-100 p-3">
+      {/* Scroll to bottom FAB */}
+      {showScrollBtn && (
+        <button
+          type="button"
+          onClick={scrollToBottom}
+          aria-label="Scroll to latest message"
+          className="absolute bottom-28 right-5 inline-flex items-center gap-1 rounded-full border border-[#E7E4DC] bg-white px-3 py-1.5 text-[11px] font-medium text-[#141413] shadow-md hover:bg-[#FAF8F4]"
+        >
+          <ArrowDown className="h-3.5 w-3.5" /> Latest
+        </button>
+      )}
+
+      {/* Prompt Bar Composer */}
+      <div className="border-t border-[#E7E4DC] bg-[#FAF8F4]/70 p-3">
         <div className="mb-2 flex flex-wrap gap-1.5">
-          {QUICK_PROMPTS.slice(3).map((q) => (
+          {QUICK_CHIPS.map((chip) => (
             <button
-              key={q}
+              key={chip.label}
               type="button"
               disabled={isBusy}
-              onClick={() => sendMessage({ text: q })}
-              className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              onClick={() => sendMessage({ text: chip.text })}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                chip.label.startsWith("/")
+                  ? "border-[#E7E4DC] bg-white font-mono text-[#5C5852] hover:border-[#FF5A1F]/50 hover:text-[#FF5A1F]"
+                  : "border-[#E7E4DC] bg-white text-[#5C5852] hover:bg-[#F4F1EA]"
+              }`}
             >
-              {q}
+              {chip.label}
             </button>
           ))}
         </div>
-        <form onSubmit={handleSubmit} className="flex gap-2">
-          <input
-            type="text"
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-end gap-2 rounded-2xl border border-[#E7E4DC] bg-white p-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[#FF5A1F]"
+        >
+          <textarea
+            ref={textareaRef}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit();
+              }
+            }}
             placeholder="Ask Genie to find food, edit your cart, or track an order..."
-            className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+            className="max-h-32 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-[#141413] placeholder:text-[#8A847A] focus:outline-none"
           />
           <button
             type="button"
             onClick={handleToggleMic}
             disabled={isBusy}
             title="Voice order (en-IN)"
-            className={`inline-flex items-center justify-center rounded-xl border px-3 py-2.5 text-sm ${
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
               listening
-                ? "border-red-400 bg-red-50 text-red-600"
-                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                ? "border-red-300 bg-red-50 text-red-600"
+                : "border-[#E7E4DC] bg-[#FAF8F4] text-[#5C5852] hover:bg-[#F4F1EA]"
             }`}
           >
             {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
           </button>
-          <button
-            type="submit"
-            disabled={isBusy || !input.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-          </button>
+          {isBusy ? (
+            <button
+              type="button"
+              onClick={() => stop()}
+              title="Stop generating"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-white transition-colors hover:bg-[#333]"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              title="Send message"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FF5A1F] text-white transition-colors hover:bg-[#E54912] disabled:opacity-40"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          )}
         </form>
       </div>
     </div>

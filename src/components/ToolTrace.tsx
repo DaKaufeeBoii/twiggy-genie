@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, ShieldAlert, CheckCircle2, Wrench } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ShieldAlert,
+  CheckCircle2,
+  Loader2,
+  Code2,
+} from "lucide-react";
 
 export interface ToolPartDisplay {
   toolCallId: string;
@@ -11,74 +18,173 @@ export interface ToolPartDisplay {
   output?: unknown;
 }
 
+function summarizeToolCall(p: ToolPartDisplay): string {
+  const out = p.output as { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } } | undefined;
+  const inp = (p.input ?? {}) as Record<string, unknown>;
+
+  if (out && out.ok === false) {
+    return out.error?.message ?? `Blocked (${out.error?.code ?? "ERROR"})`;
+  }
+  if (!out || out.ok !== true) {
+    return `Running ${p.toolName.replace(/_/g, " ")}...`;
+  }
+
+  switch (p.toolName) {
+    case "search_restaurants": {
+      const list = Array.isArray(out.data) ? out.data : [];
+      return `Found ${list.length} safe restaurant${list.length === 1 ? "" : "s"}`;
+    }
+    case "get_menu": {
+      const d = out.data as { restaurant?: { name?: string }; dishes?: unknown[] };
+      const count = d?.dishes?.length ?? 0;
+      return `Loaded ${count} dish${count === 1 ? "" : "es"} from ${d?.restaurant?.name ?? "restaurant"}`;
+    }
+    case "add_to_cart": {
+      const d = out.data as { items?: Array<{ name: string; quantity: number }>; totalAmount?: number };
+      const qty = typeof inp.quantity === "number" ? inp.quantity : 1;
+      if (qty === 0) return "Removed item from cart";
+      return `Updated cart (${d?.items?.length ?? 0} item${d?.items?.length === 1 ? "" : "s"}, ₹${d?.totalAmount ?? 0})`;
+    }
+    case "view_cart": {
+      const d = out.data as { items?: unknown[]; totalAmount?: number };
+      return `Viewed cart (${d?.items?.length ?? 0} items, ₹${d?.totalAmount ?? 0})`;
+    }
+    case "preview_order": {
+      const d = out.data as { totalAmount?: number; etaMin?: number; requiresHighValueConfirmation?: boolean };
+      return `Preview ready: ₹${d?.totalAmount ?? 0} • ETA ~${d?.etaMin ?? 0} min${d?.requiresHighValueConfirmation ? " (>₹2,000 gate)" : ""}`;
+    }
+    case "place_order": {
+      const d = out.data as { orderId?: string; status?: string };
+      return `Order ${d?.status ?? "PLACED"} (${d?.orderId?.slice(0, 8) ?? ""})`;
+    }
+    case "track_order": {
+      const d = out.data as { status?: string; etaMin?: number };
+      return `Status: ${d?.status ?? "UNKNOWN"} (~${d?.etaMin ?? 0} min)`;
+    }
+    case "cancel_order": {
+      return "Order cancelled";
+    }
+    default:
+      return p.toolName.replace(/_/g, " ");
+  }
+}
+
 export function ToolTrace({ parts }: { parts: ToolPartDisplay[] }) {
   const [expanded, setExpanded] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
   if (parts.length === 0) return null;
 
   const hasError = parts.some((p) => {
     const out = p.output as { ok?: boolean } | undefined;
     return out && out.ok === false;
   });
+  const isRunning = parts.some((p) => p.state !== "output-available" && p.output === undefined);
 
   return (
-    <div className="my-2 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+    <div className="mb-2.5 overflow-hidden rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] text-xs">
+      {/* Thought Line header */}
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="flex w-full items-center justify-between px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[#5C5852] transition-colors hover:bg-[#F4F1EA]"
       >
-        <span className="flex items-center gap-2">
-          <Wrench className="h-3.5 w-3.5 text-orange-600" />
-          <span>
-            {parts.length} tool call{parts.length > 1 ? "s" : ""}
+        <span className="flex min-w-0 items-center gap-2">
+          {isRunning ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FF5A1F]" />
+          ) : hasError ? (
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+          ) : (
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          )}
+          <span className="truncate font-mono text-[11px] font-medium text-[#141413]">
+            {parts.length} step{parts.length > 1 ? "s" : ""}
           </span>
           {hasError ? (
-            <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">
-              <ShieldAlert className="h-3 w-3" /> guardrail triggered
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+              guardrail triggered
+            </span>
+          ) : isRunning ? (
+            <span className="rounded-full bg-[#FFF1EB] px-2 py-0.5 text-[10px] font-semibold text-[#E54912]">
+              running
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] text-emerald-800">
-              <CheckCircle2 className="h-3 w-3" /> ok
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+              verified
             </span>
           )}
         </span>
-        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        {expanded ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8A847A]" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8A847A]" />
+        )}
       </button>
 
+      {/* Call Chips */}
       {expanded && (
-        <div className="divide-y divide-slate-200 border-t border-slate-200">
+        <div className="space-y-1.5 border-t border-[#E7E4DC] bg-white p-2.5">
           {parts.map((p) => {
-            const out = p.output as { ok?: boolean; error?: { code?: string; message?: string } } | undefined;
+            const out = p.output as { ok?: boolean; error?: { code?: string } } | undefined;
             const isErr = out && out.ok === false;
             return (
-              <div key={p.toolCallId} className="p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-semibold text-slate-900">{p.toolName}</span>
+              <div
+                key={p.toolCallId}
+                className={`rounded-lg border px-2.5 py-2 ${
+                  isErr
+                    ? "border-red-200 bg-red-50/70"
+                    : "border-[#E7E4DC] bg-[#FAF8F4]/70"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[#8A847A]">
+                      {p.toolName}
+                    </div>
+                    <div className={`mt-0.5 text-[11px] leading-snug ${isErr ? "text-red-800" : "text-[#141413]"}`}>
+                      {summarizeToolCall(p)}
+                    </div>
+                  </div>
                   <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
                       isErr
                         ? "bg-red-100 text-red-700"
-                        : p.state === "output-available"
+                        : p.output !== undefined
                           ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-200 text-slate-700"
+                          : "bg-[#F4F1EA] text-[#5C5852]"
                     }`}
                   >
-                    {isErr ? out.error?.code ?? "ERROR" : p.state}
+                    {isErr ? out.error?.code ?? "BLOCKED" : p.output !== undefined ? "OK" : "..."}
                   </span>
                 </div>
-                {p.input !== undefined && (
-                  <pre className="overflow-x-auto rounded bg-white p-2 text-[11px] text-slate-600 border border-slate-100">
-                    {JSON.stringify(p.input, null, 2)}
-                  </pre>
-                )}
-                {p.output !== undefined && (
-                  <pre className="max-h-40 overflow-auto rounded bg-white p-2 text-[11px] text-slate-700 border border-slate-100">
-                    {JSON.stringify(p.output, null, 2)}
-                  </pre>
+
+                {showRaw && (
+                  <div className="mt-2 space-y-1.5 border-t border-[#E7E4DC]/80 pt-2">
+                    {p.input !== undefined && (
+                      <pre className="overflow-x-auto rounded bg-white p-2 font-mono text-[10px] text-[#5C5852] border border-[#E7E4DC]">
+                        {JSON.stringify(p.input, null, 2)}
+                      </pre>
+                    )}
+                    {p.output !== undefined && (
+                      <pre className="max-h-40 overflow-auto rounded bg-white p-2 font-mono text-[10px] text-[#141413] border border-[#E7E4DC]">
+                        {JSON.stringify(p.output, null, 2)}
+                      </pre>
+                    )}
+                  </div>
                 )}
               </div>
             );
           })}
+
+          <div className="flex justify-end pt-0.5">
+            <button
+              type="button"
+              onClick={() => setShowRaw((r) => !r)}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-[#8A847A] hover:bg-[#F4F1EA] hover:text-[#141413]"
+            >
+              <Code2 className="h-3 w-3" />
+              {showRaw ? "Hide raw JSON" : "View raw JSON"}
+            </button>
+          </div>
         </div>
       )}
     </div>

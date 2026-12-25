@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { X, Loader2, MapPin, Search, CheckCircle2, AlertCircle } from "lucide-react";
 import type { UserProfile } from "./AuthModal";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
@@ -23,23 +23,66 @@ export function ProfileDrawer({
   const [allergens, setAllergens] = useState<string[]>(user.allergens);
   const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoLoading, setGeoLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   const handleUseLocation = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
-      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-    });
+    if (!navigator.geolocation) {
+      setFeedback({ ok: false, msg: "Geolocation is not supported in this browser." });
+      return;
+    }
+    setGeoLoading(true);
+    setFeedback(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setFeedback({
+          ok: true,
+          msg: `GPS coordinates captured (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}).`,
+        });
+        setGeoLoading(false);
+      },
+      () => {
+        setFeedback({ ok: false, msg: "Location permission denied. Try 'Find coords' instead." });
+        setGeoLoading(false);
+      },
+    );
   };
 
   const handleGeocodeAddress = async () => {
-    if (!address.trim()) return;
-    const res = await fetch(
-      `/api/geocode?q=${encodeURIComponent(address)}&city=${encodeURIComponent(city)}`,
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { lat: number; lng: number };
+    if (!address.trim()) {
+      setFeedback({ ok: false, msg: "Enter an address or landmark first." });
+      return;
+    }
+    setGeoLoading(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/geocode?q=${encodeURIComponent(address)}&city=${encodeURIComponent(city)}`,
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ ok: false, msg: data.error || "Address not found in India." });
+        return;
+      }
       setCoords({ lat: data.lat, lng: data.lng });
+      setFeedback({
+        ok: true,
+        msg: `Matched: ${data.displayName?.split(",").slice(0, 3).join(", ") || "Coordinates found"}.`,
+      });
+    } catch {
+      setFeedback({ ok: false, msg: "Network error while looking up coordinates." });
+    } finally {
+      setGeoLoading(false);
     }
   };
 
@@ -50,6 +93,7 @@ export function ProfileDrawer({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFeedback(null);
     try {
       const res = await fetch("/api/auth/profile", {
         method: "PATCH",
@@ -64,33 +108,53 @@ export function ProfileDrawer({
           defaultBudget,
         }),
       });
-      if (res.ok) {
-        const updated = await res.json();
-        onUpdated(updated);
-        onClose();
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ ok: false, msg: data.error || "Could not save profile." });
+        return;
       }
+      onUpdated(data);
+      onClose();
+    } catch {
+      setFeedback({ ok: false, msg: "Network error while saving profile." });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-      <div className="flex h-full w-full max-w-sm flex-col bg-white p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
-          <h3 className="text-lg font-semibold text-slate-900">Dietary & Delivery Profile</h3>
-          <button type="button" onClick={onClose} className="rounded p-1 hover:bg-slate-100">
-            <X className="h-5 w-5 text-slate-500" />
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[#141413]/35 backdrop-blur-[2px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full w-full max-w-sm flex-col border-l border-[#E7E4DC] bg-white p-6 shadow-2xl">
+        <div className="mb-5 flex items-center justify-between border-b border-[#E7E4DC] pb-4">
+          <div>
+            <h3 className="font-display text-lg font-bold text-[#141413]">Dietary &amp; Delivery Profile</h3>
+            <p className="text-[11px] text-[#8A847A]">Press Esc or click outside to close</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close profile drawer"
+            className="rounded-lg p-1.5 text-[#5C5852] hover:bg-[#F4F1EA]"
+          >
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="flex-1 space-y-4 overflow-y-auto">
+        <form onSubmit={handleSave} className="flex flex-1 flex-col space-y-4 overflow-y-auto">
           <div>
-            <label className="block text-xs font-medium text-slate-700">City</label>
+            <label className="block text-xs font-medium text-[#5C5852]">City</label>
             <select
               value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              onChange={(e) => {
+                setCity(e.target.value);
+                setCoords(null);
+              }}
+              className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 text-sm focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>
@@ -102,21 +166,24 @@ export function ProfileDrawer({
 
           <div>
             <div className="flex items-center justify-between">
-              <label className="block text-xs font-medium text-slate-700">Address</label>
-              <div className="flex gap-2">
+              <label className="block text-xs font-medium text-[#5C5852]">Address</label>
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
+                  disabled={geoLoading}
                   onClick={handleGeocodeAddress}
-                  className="text-[11px] font-medium text-slate-600 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C5852] hover:text-[#141413] hover:underline disabled:opacity-50"
                 >
-                  Find coords
+                  <Search className="h-3 w-3" /> Find coords
                 </button>
                 <button
                   type="button"
+                  disabled={geoLoading}
                   onClick={handleUseLocation}
-                  className="text-[11px] font-medium text-orange-600 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FF5A1F] hover:underline disabled:opacity-50"
                 >
-                  {coords ? `GPS (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use my location"}
+                  <MapPin className="h-3 w-3" />
+                  {coords ? `GPS (${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)})` : "Use GPS"}
                 </button>
               </div>
             </div>
@@ -124,16 +191,16 @@ export function ProfileDrawer({
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 text-sm focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">Diet</label>
+            <label className="block text-xs font-medium text-[#5C5852]">Diet</label>
             <select
               value={diet}
               onChange={(e) => setDiet(e.target.value as typeof diet)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 text-sm focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             >
               {DIETS.map((d) => (
                 <option key={d} value={d}>
@@ -144,17 +211,17 @@ export function ProfileDrawer({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">Allergens to Avoid</label>
+            <label className="block text-xs font-medium text-[#5C5852]">Allergens to Avoid</label>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {ALLERGENS.map((a) => (
                 <button
                   type="button"
                   key={a}
                   onClick={() => toggleAllergen(a)}
-                  className={`rounded-full border px-2.5 py-1 text-xs ${
+                  className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
                     allergens.includes(a)
-                      ? "border-orange-500 bg-orange-50 font-medium text-orange-700"
-                      : "border-slate-200 bg-white text-slate-600"
+                      ? "border-[#FF5A1F] bg-[#FFF1EB] font-medium text-[#E54912]"
+                      : "border-[#E7E4DC] bg-white text-[#5C5852] hover:border-[#DCD7CC]"
                   }`}
                 >
                   {a}
@@ -164,23 +231,43 @@ export function ProfileDrawer({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">Default Budget (₹)</label>
+            <label className="block text-xs font-medium text-[#5C5852]">Default Budget (₹)</label>
             <input
               type="number"
               min={100}
               value={defaultBudget}
               onChange={(e) => setDefaultBudget(Number(e.target.value))}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 font-mono text-sm tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full rounded-lg bg-orange-600 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : "Save Profile"}
-          </button>
+          {feedback && (
+            <div
+              className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
+                feedback.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              {feedback.ok ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{feedback.msg}</span>
+            </div>
+          )}
+
+          <div className="mt-auto pt-3">
+            <button
+              type="submit"
+              disabled={saving || geoLoading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF5A1F] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#E54912] disabled:opacity-50"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {saving ? "Saving..." : "Save Profile"}
+            </button>
+          </div>
         </form>
       </div>
     </div>

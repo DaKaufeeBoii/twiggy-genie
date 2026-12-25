@@ -6,6 +6,7 @@ import { AuthModal, type UserProfile } from "@/components/AuthModal";
 import { CartPanel, type CartData, type OrderData } from "@/components/CartPanel";
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
+import { PillNav } from "@/components/ui/PillNav";
 
 export default function HomePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -15,11 +16,14 @@ export default function HomePage() {
   const [orders, setOrders] = useState<OrderData[]>([]);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
   const [statusUpdates, setStatusUpdates] = useState<OrderStatusBanner[]>([]);
+  const [mobileTab, setMobileTab] = useState<"chat" | "cart">("chat");
 
   const handleOrderStatusUpdate = useCallback(
     (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => {
       const key = `${update.orderId}:${update.status}`;
-      setStatusUpdates((prev) => (prev.some((x) => x.key === key) ? prev : [...prev, { ...update, key }]));
+      setStatusUpdates((prev) =>
+        prev.some((x) => x.key === key) ? prev : [...prev, { ...update, key }],
+      );
     },
     [],
   );
@@ -55,91 +59,131 @@ export default function HomePage() {
     setOrders([]);
     setExternalMsg(null);
     setStatusUpdates([]);
+    setMobileTab("chat");
   };
 
   if (!authChecked) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">
-        Loading Twiggy Genie...
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF8F4]">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-[#5C5852]">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#FF5A1F]" />
+          <span>Loading Twiggy Genie...</span>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="flex h-screen flex-col">
-      {!user && (
-        <AuthModal
-          onAuthenticated={(u) => {
-            setUser(u);
-            fetchCartAndOrders();
-          }}
-        />
-      )}
+  // Full-viewport Supahero-style split landing + Auth experience when signed out
+  if (!user) {
+    return (
+      <AuthModal
+        onAuthenticated={(u) => {
+          setUser(u);
+          fetchCartAndOrders();
+        }}
+      />
+    );
+  }
 
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
+  const cartItemCount = cart?.items.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
+
+  return (
+    <div className="flex h-screen flex-col bg-[#FAF8F4]">
+      {/* Sticky Glass Header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E7E4DC] bg-white/80 px-4 py-3 backdrop-blur-md sm:px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-white">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FF5A1F] text-white shadow-sm">
             <UtensilsCrossed className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="text-sm font-bold text-slate-900">Twiggy Genie</h1>
-            <p className="text-[11px] text-slate-500">MCP-powered food ordering</p>
+            <h1 className="font-display text-sm font-bold leading-tight text-[#141413]">
+              Twiggy Genie
+            </h1>
+            <p className="font-mono text-[10px] text-[#8A847A]">MCP-powered ordering</p>
           </div>
         </div>
 
-        {user && (
-          <div className="flex items-center gap-3 text-xs">
-            <div className="hidden sm:flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-slate-700">
-              <span className="font-medium">{user.city}</span>
-              <span>•</span>
-              <span className="uppercase">{user.diet}</span>
-              {user.allergens.length > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="text-amber-700">no {user.allergens.join(", ")}</span>
-                </>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowProfile(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50"
-            >
-              <Settings className="h-3.5 w-3.5" /> Profile
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
+        <div className="flex items-center gap-2 text-xs sm:gap-3">
+          <div className="hidden items-center gap-1.5 rounded-full border border-[#E7E4DC] bg-[#FAF8F4] px-3 py-1 text-[#5C5852] md:flex">
+            <span className="font-medium text-[#141413]">{user.city}</span>
+            <span className="text-[#DCD7CC]">•</span>
+            <span className="font-mono text-[11px] uppercase">{user.diet}</span>
+            {user.allergens.length > 0 && (
+              <>
+                <span className="text-[#DCD7CC]">•</span>
+                <span className="font-medium text-amber-700">
+                  no {user.allergens.join(", ")}
+                </span>
+              </>
+            )}
           </div>
-        )}
+          <button
+            type="button"
+            onClick={() => setShowProfile(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E4DC] bg-white px-3 py-1.5 font-medium text-[#141413] transition-colors hover:bg-[#F4F1EA]"
+          >
+            <Settings className="h-3.5 w-3.5 text-[#5C5852]" />
+            <span className="hidden sm:inline">Profile</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out"
+            className="inline-flex items-center justify-center rounded-full border border-[#E7E4DC] bg-white p-1.5 text-[#5C5852] transition-colors hover:bg-[#F4F1EA] hover:text-[#141413]"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-3">
-        <div className="h-full overflow-hidden lg:col-span-2">
+      {/* Mobile PillNav Switcher (< lg) */}
+      <div className="flex justify-center border-b border-[#E7E4DC] bg-white/70 px-4 py-2 lg:hidden">
+        <PillNav
+          layoutId="mobile-view-pill"
+          value={mobileTab}
+          onChange={setMobileTab}
+          options={[
+            { id: "chat", label: "Genie Chat" },
+            { id: "cart", label: "Cart", badge: cartItemCount },
+          ]}
+        />
+      </div>
+
+      {/* Main Split Workspace */}
+      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 overflow-hidden p-3 sm:p-4 lg:grid-cols-3">
+        <div
+          className={`h-full overflow-hidden lg:col-span-2 lg:block ${
+            mobileTab === "chat" ? "block" : "hidden"
+          }`}
+        >
           <ChatPanel
-            key={user?.id ?? "anon"}
+            key={user.id}
             onToolsComplete={fetchCartAndOrders}
             externalMessage={externalMsg}
             onClearExternalMessage={() => setExternalMsg(null)}
             statusUpdates={statusUpdates}
+            onOpenCartTab={() => setMobileTab("cart")}
           />
         </div>
-        <div className="h-full overflow-hidden">
+        <div
+          className={`h-full overflow-hidden lg:block ${
+            mobileTab === "cart" ? "block" : "hidden"
+          }`}
+        >
           <CartPanel
             cart={cart}
             orders={orders}
             onRefresh={fetchCartAndOrders}
-            onSendQuickMessage={(msg) => setExternalMsg(msg)}
+            onSendQuickMessage={(msg) => {
+              setExternalMsg(msg);
+              setMobileTab("chat");
+            }}
             onOrderStatusUpdate={handleOrderStatusUpdate}
           />
         </div>
       </main>
 
-      {showProfile && user && (
+      {showProfile && (
         <ProfileDrawer
           user={user}
           onClose={() => setShowProfile(false)}

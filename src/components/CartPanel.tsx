@@ -1,7 +1,25 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { ShoppingBag, Clock, PackageCheck, XCircle, RefreshCw, CheckCircle2, Share2 } from "lucide-react";
+import {
+  ShoppingBag,
+  Clock,
+  PackageCheck,
+  XCircle,
+  RefreshCw,
+  CheckCircle2,
+  Share2,
+  Minus,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle,
+  Check,
+} from "lucide-react";
+import { RollingCounter } from "./ui/RollingCounter";
+import { SlideCommit } from "./ui/SlideCommit";
 
 export interface ActiveConfirmation {
   confirmationId: string;
@@ -24,6 +42,7 @@ export interface CartData {
   }>;
   totalAmount: number;
   etaMin: number | null;
+  etaIsApproximate?: boolean;
   maxTotal: number | null;
   requiresHighValueConfirmation: boolean;
 }
@@ -41,6 +60,26 @@ export interface OrderData {
 
 const STATUS_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 
+function useCountdown(expiresAt?: string | null) {
+  const [label, setLabel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!expiresAt) {
+      setLabel(null);
+      return;
+    }
+    const tick = () => {
+      const diffSec = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+      const m = Math.floor(diffSec / 60);
+      const s = diffSec % 60;
+      setLabel(diffSec > 0 ? `${m}:${String(s).padStart(2, "0")}` : "Expired");
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [expiresAt]);
+  return label;
+}
+
 export function CartPanel({
   cart,
   orders,
@@ -52,20 +91,24 @@ export function CartPanel({
   orders: OrderData[];
   onRefresh: () => void;
   onSendQuickMessage: (msg: string) => void;
-  onOrderStatusUpdate?: (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => void;
+  onOrderStatusUpdate?: (update: {
+    orderId: string;
+    status: string;
+    restaurantName: string;
+    etaMin: number;
+  }) => void;
 }) {
   const [confirmation, setConfirmation] = useState<ActiveConfirmation | null>(null);
   const [groupLink, setGroupLink] = useState<string | null>(null);
-  const activeOrder = orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
+  const [copiedGroup, setCopiedGroup] = useState(false);
+  const [busyDishId, setBusyDishId] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [showPastOrders, setShowPastOrders] = useState(false);
 
-  const handleShareGroup = async () => {
-    const res = await fetch("/api/group", { method: "POST" });
-    if (!res.ok) return;
-    const data = (await res.json()) as { sharePath: string };
-    const fullUrl = `${window.location.origin}${data.sharePath}`;
-    setGroupLink(fullUrl);
-    navigator.clipboard?.writeText(fullUrl).catch(() => {});
-  };
+  const activeOrder =
+    orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
+  const pastOrders = orders.filter((o) => o.orderId !== activeOrder?.orderId);
+  const countdown = useCountdown(confirmation?.expiresAt);
 
   useEffect(() => {
     fetch("/api/orders/confirm")
@@ -74,7 +117,6 @@ export function CartPanel({
       .catch(() => {});
   }, [cart?.totalAmount, orders.length]);
 
-  // Subscribe to SSE live updates for the active order
   useEffect(() => {
     if (!activeOrder || activeOrder.status === "DELIVERED" || activeOrder.status === "CANCELLED") {
       return;
@@ -82,7 +124,12 @@ export function CartPanel({
     const es = new EventSource(`/api/orders/${activeOrder.orderId}/stream`);
     es.onmessage = (evt) => {
       try {
-        const data = JSON.parse(evt.data) as { orderId: string; status: string; etaMin: number; restaurant?: { name: string } };
+        const data = JSON.parse(evt.data) as {
+          orderId: string;
+          status: string;
+          etaMin: number;
+          restaurant?: { name: string };
+        };
         onOrderStatusUpdate?.({
           orderId: data.orderId,
           status: data.status,
@@ -97,7 +144,52 @@ export function CartPanel({
     return () => {
       es.close();
     };
-  }, [activeOrder?.orderId, activeOrder?.status, activeOrder?.restaurant.name, activeOrder?.etaMin, onRefresh, onOrderStatusUpdate]);
+  }, [
+    activeOrder?.orderId,
+    activeOrder?.status,
+    activeOrder?.restaurant.name,
+    activeOrder?.etaMin,
+    onRefresh,
+    onOrderStatusUpdate,
+  ]);
+
+  const handleUpdateQty = async (dishId: string, nextQty: number) => {
+    setCartError(null);
+    setBusyDishId(dishId);
+    try {
+      const res = await fetch("/api/cart", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dishId, quantity: Math.max(0, nextQty) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCartError(data.error || "Could not update quantity.");
+        return;
+      }
+      onRefresh();
+    } catch {
+      setCartError("Network error while updating cart.");
+    } finally {
+      setBusyDishId(null);
+    }
+  };
+
+  const handleShareGroup = async () => {
+    setCartError(null);
+    const res = await fetch("/api/group", { method: "POST" });
+    if (!res.ok) {
+      setCartError("Could not create group order link.");
+      return;
+    }
+    const data = (await res.json()) as { sharePath: string };
+    const fullUrl = `${window.location.origin}${data.sharePath}`;
+    setGroupLink(fullUrl);
+    navigator.clipboard?.writeText(fullUrl).then(() => {
+      setCopiedGroup(true);
+      setTimeout(() => setCopiedGroup(false), 2000);
+    }).catch(() => {});
+  };
 
   const handleClearBudgetCap = async () => {
     const res = await fetch("/api/cart", { method: "DELETE" });
@@ -106,12 +198,18 @@ export function CartPanel({
 
   const handleConfirmClick = async () => {
     if (!confirmation) return;
+    setCartError(null);
     const res = await fetch("/api/orders/confirm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ confirmationId: confirmation.confirmationId }),
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setCartError(err.error || "Confirmation expired. Preview your order again.");
+      setConfirmation(null);
+      return;
+    }
     const updated = await res.json();
     setConfirmation((prev) => (prev ? { ...prev, ...updated } : null));
     const readyToPlace =
@@ -123,79 +221,140 @@ export function CartPanel({
 
   const handleCancelOrder = async (orderId: string) => {
     const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
-    if (res.ok) {
-      onRefresh();
-    }
+    if (res.ok) onRefresh();
   };
 
+  const itemCount = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
+
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-2 font-semibold text-slate-900">
-          <ShoppingBag className="h-4 w-4 text-orange-600" />
+    <aside className="flex h-full flex-col gap-4 overflow-y-auto rounded-2xl border border-[#E7E4DC] bg-white p-4 shadow-[0_1px_3px_rgba(20,20,19,0.04)]">
+      <div className="flex items-center justify-between border-b border-[#E7E4DC] pb-3">
+        <div className="flex items-center gap-2 font-display text-sm font-bold text-[#141413]">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#FFF1EB] text-[#FF5A1F]">
+            <ShoppingBag className="h-3.5 w-3.5" />
+          </span>
           <span>Live Cart</span>
+          {itemCount > 0 && (
+            <span className="rounded-full bg-[#141413] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white tabular-nums">
+              {itemCount}
+            </span>
+          )}
         </div>
         <button
           type="button"
           onClick={onRefresh}
           title="Refresh cart & orders"
-          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          className="rounded-lg p-1.5 text-[#8A847A] hover:bg-[#F4F1EA] hover:text-[#141413]"
         >
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
       </div>
 
+      {cartError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          {cartError}
+        </div>
+      )}
+
       {!cart || cart.items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+        <div className="rounded-xl border border-dashed border-[#DCD7CC] bg-[#FAF8F4]/70 p-6 text-center text-xs text-[#8A847A]">
           Your cart is empty. Ask Genie to find something delicious!
         </div>
       ) : (
         <div className="space-y-3">
           {cart.restaurant && (
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-800">{cart.restaurant.name}</span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="truncate font-semibold text-[#141413]">{cart.restaurant.name}</span>
               {cart.etaMin !== null && (
-                <span className="inline-flex items-center gap-1 text-slate-500">
-                  <Clock className="h-3 w-3" /> ~{cart.etaMin} min
+                <span
+                  title={cart.etaIsApproximate ? "Estimated from city center — set exact address in Profile" : "Distance-based ETA"}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F4F1EA] px-2 py-0.5 font-mono text-[10px] text-[#5C5852] tabular-nums"
+                >
+                  <Clock className="h-3 w-3" /> ~{cart.etaMin}m
+                  {cart.etaIsApproximate ? " *" : ""}
                 </span>
               )}
             </div>
           )}
 
-          <ul className="divide-y divide-slate-100 text-xs">
-            {cart.items.map((item) => (
-              <li key={item.dishId} className="flex items-center justify-between py-2">
-                <div>
-                  <span className="font-medium text-slate-800">
-                    {item.quantity}x {item.name}
-                  </span>
-                  <div className="text-[11px] text-slate-400">₹{item.unitPrice} each</div>
-                </div>
-                <span className="font-semibold text-slate-900">₹{item.lineTotal}</span>
-              </li>
-            ))}
+          <ul className="divide-y divide-[#F4F1EA] text-xs">
+            <AnimatePresence initial={false}>
+              {cart.items.map((item) => (
+                <motion.li
+                  key={item.dishId}
+                  layout
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center justify-between gap-2 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-[#141413]">{item.name}</div>
+                    <div className="font-mono text-[10px] text-[#8A847A] tabular-nums">
+                      ₹{item.unitPrice} each
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="inline-flex items-center rounded-lg border border-[#E7E4DC] bg-[#FAF8F4]">
+                      <button
+                        type="button"
+                        disabled={busyDishId === item.dishId}
+                        onClick={() => handleUpdateQty(item.dishId, item.quantity - 1)}
+                        aria-label={`Decrease quantity of ${item.name}`}
+                        className="p-1 text-[#5C5852] hover:text-[#141413] disabled:opacity-40"
+                      >
+                        {item.quantity === 1 ? (
+                          <Trash2 className="h-3 w-3 text-red-500" />
+                        ) : (
+                          <Minus className="h-3 w-3" />
+                        )}
+                      </button>
+                      <span className="min-w-[1.25rem] text-center font-mono text-[11px] font-semibold text-[#141413] tabular-nums">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyDishId === item.dishId}
+                        onClick={() => handleUpdateQty(item.dishId, item.quantity + 1)}
+                        aria-label={`Increase quantity of ${item.name}`}
+                        className="p-1 text-[#5C5852] hover:text-[#141413] disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <span className="min-w-[2.75rem] text-right font-mono font-semibold text-[#141413] tabular-nums">
+                      ₹{item.lineTotal}
+                    </span>
+                  </div>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
 
-          <div className="border-t border-slate-100 pt-2 text-xs space-y-1">
-            <div className="flex justify-between font-bold text-slate-900 text-sm">
+          <div className="space-y-1.5 border-t border-[#E7E4DC] pt-3 text-xs">
+            <div className="flex items-center justify-between text-sm font-bold text-[#141413]">
               <span>Total</span>
-              <span>₹{cart.totalAmount}</span>
+              <RollingCounter value={cart.totalAmount} className="text-base font-bold" />
             </div>
             {cart.maxTotal !== null && (
-              <div className="flex items-center justify-between text-[11px] text-slate-500">
-                <span>Budget cap: ₹{cart.maxTotal}</span>
+              <div className="flex items-center justify-between text-[11px] text-[#5C5852]">
+                <span>
+                  Budget cap: <span className="font-mono tabular-nums">₹{cart.maxTotal}</span>
+                </span>
                 <button
                   type="button"
                   onClick={handleClearBudgetCap}
-                  className="text-orange-600 hover:underline"
+                  className="font-medium text-[#FF5A1F] hover:underline"
                 >
                   Clear cap
                 </button>
               </div>
             )}
             {cart.requiresHighValueConfirmation && (
-              <div className="rounded bg-amber-50 p-2 text-[11px] text-amber-800">
-                Above ₹2,000: separate explicit approval required before placing order.
+              <div className="flex items-start gap-1.5 rounded-xl border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>Above ₹2,000: separate slide approval required before placing order.</span>
               </div>
             )}
           </div>
@@ -203,14 +362,24 @@ export function CartPanel({
           <button
             type="button"
             onClick={handleShareGroup}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] py-2 text-xs font-medium text-[#141413] transition-colors hover:bg-[#F4F1EA]"
           >
-            <Share2 className="h-3.5 w-3.5" /> Share Group Order Link
+            {copiedGroup ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" /> Link copied!
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3.5 w-3.5" /> Share Group Order Link
+              </>
+            )}
           </button>
 
           {groupLink && (
-            <div className="rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600 break-all border border-slate-200">
-              Copied! Share: <a href={groupLink} className="text-orange-600 underline">{groupLink}</a>
+            <div className="break-all rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] p-2 text-[11px] text-[#5C5852]">
+              <a href={groupLink} className="font-medium text-[#FF5A1F] hover:underline">
+                {groupLink}
+              </a>
             </div>
           )}
 
@@ -218,60 +387,98 @@ export function CartPanel({
             <button
               type="button"
               onClick={() => onSendQuickMessage("Preview my order")}
-              className="w-full rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              className="w-full rounded-xl bg-[#141413] py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#2a2a28]"
             >
               Ask Genie to Preview Order
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleConfirmClick}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {!confirmation.userApproved
-                ? `Confirm Order (₹${confirmation.totalAmount})`
-                : confirmation.requiresHighValue && !confirmation.highValueApproved
-                  ? `Approve High-Value Order (> ₹2,000)`
-                  : "Confirmed — Placing..."}
-            </button>
+            <div className="space-y-1.5">
+              {countdown && (
+                <div className="flex items-center justify-between px-1 text-[10px] text-[#8A847A]">
+                  <span>Confirmation hold</span>
+                  <span className="font-mono font-semibold text-[#5C5852] tabular-nums">
+                    {countdown}
+                  </span>
+                </div>
+              )}
+
+              {confirmation.userApproved &&
+              confirmation.requiresHighValue &&
+              !confirmation.highValueApproved ? (
+                <SlideCommit
+                  label={`Slide to approve ₹${confirmation.totalAmount.toLocaleString("en-IN")}`}
+                  onCommit={handleConfirmClick}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleConfirmClick}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {!confirmation.userApproved
+                    ? `Confirm Order (₹${confirmation.totalAmount.toLocaleString("en-IN")})`
+                    : "Confirmed — Placing..."}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
 
+      {/* Active Order Stepper */}
       {activeOrder && (
-        <div className="mt-2 border-t border-slate-200 pt-4 space-y-3">
+        <div className="mt-1 space-y-3 border-t border-[#E7E4DC] pt-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#141413]">
               <PackageCheck className="h-4 w-4 text-emerald-600" />
               <span>Latest Order</span>
             </div>
-            <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-800">
+            <span className="rounded-full bg-[#FFF1EB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#E54912]">
               {activeOrder.status}
             </span>
           </div>
 
-          <div className="text-xs text-slate-600">
-            <div className="font-medium text-slate-800">{activeOrder.restaurant.name}</div>
-            <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-[#5C5852]">
+            <div className="font-semibold text-[#141413]">{activeOrder.restaurant.name}</div>
+            <div className="font-mono text-[11px] tabular-nums">
               ₹{activeOrder.totalAmount} • ETA ~{activeOrder.etaMin} min
             </div>
           </div>
 
           {activeOrder.status !== "CANCELLED" && (
-            <div className="space-y-1">
-              {STATUS_STEPS.map((step) => {
+            <div className="space-y-2 pl-0.5">
+              {STATUS_STEPS.map((step, idx) => {
                 const currentIdx = STATUS_STEPS.indexOf(activeOrder.status);
-                const stepIdx = STATUS_STEPS.indexOf(step);
-                const done = stepIdx <= currentIdx;
+                const done = idx <= currentIdx;
+                const isCurrent = idx === currentIdx;
                 return (
-                  <div key={step} className="flex items-center gap-2 text-[11px]">
+                  <div key={step} className="relative flex items-center gap-2.5 text-[11px]">
+                    {idx < STATUS_STEPS.length - 1 && (
+                      <span
+                        className={`absolute left-[5px] top-3 h-4 w-[2px] ${
+                          idx < currentIdx ? "bg-emerald-500" : "bg-[#E7E4DC]"
+                        }`}
+                      />
+                    )}
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        done ? "bg-emerald-500" : "bg-slate-200"
+                      className={`relative z-10 h-3 w-3 rounded-full border-2 transition-all ${
+                        isCurrent
+                          ? "border-[#FF5A1F] bg-[#FF5A1F] shadow-[0_0_0_3px_rgba(255,90,31,0.2)]"
+                          : done
+                            ? "border-emerald-500 bg-emerald-500"
+                            : "border-[#DCD7CC] bg-white"
                       }`}
                     />
-                    <span className={done ? "font-medium text-slate-800" : "text-slate-400"}>
+                    <span
+                      className={
+                        isCurrent
+                          ? "font-semibold text-[#141413]"
+                          : done
+                            ? "text-[#5C5852]"
+                            : "text-[#8A847A]"
+                      }
+                    >
                       {step.replace(/_/g, " ")}
                     </span>
                   </div>
@@ -284,10 +491,46 @@ export function CartPanel({
             <button
               type="button"
               onClick={() => handleCancelOrder(activeOrder.orderId)}
-              className="flex w-full items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+              className="flex w-full items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
             >
               <XCircle className="h-3.5 w-3.5" /> Cancel Order
             </button>
+          )}
+        </div>
+      )}
+
+      {/* Collapsible Past Orders */}
+      {pastOrders.length > 0 && (
+        <div className="border-t border-[#E7E4DC] pt-3">
+          <button
+            type="button"
+            onClick={() => setShowPastOrders((v) => !v)}
+            className="flex w-full items-center justify-between text-[11px] font-semibold text-[#5C5852] hover:text-[#141413]"
+          >
+            <span>Past orders ({pastOrders.length})</span>
+            {showPastOrders ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {showPastOrders && (
+            <ul className="mt-2 space-y-1.5 text-[11px]">
+              {pastOrders.map((o) => (
+                <li
+                  key={o.orderId}
+                  className="flex items-center justify-between rounded-lg border border-[#E7E4DC] bg-[#FAF8F4] px-2.5 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-[#141413]">{o.restaurant.name}</div>
+                    <div className="text-[10px] text-[#8A847A]">{o.status}</div>
+                  </div>
+                  <span className="font-mono font-semibold text-[#141413] tabular-nums">
+                    ₹{o.totalAmount}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
