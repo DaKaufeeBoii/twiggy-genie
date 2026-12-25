@@ -164,3 +164,8 @@ Full per-intent and injection results are committed in [evals/results.json](./ev
 ### Notable Eval Failure & Fix (Walkthrough)
 During initial multi-turn evals, Intent #1 failed after Turn 2 (`"yes"`) even though Turn 1 had previewed the order. Tracing the tool calls revealed that the model redundantly re-called `preview_order` on Turn 2, minting a fresh `OrderConfirmation` with `userApproved: false` and wiping out the server-recorded approval.
 - **Fix:** Updated `previewOrder` in [src/lib/commerce/index.ts](./src/lib/commerce/index.ts) to reuse an existing unexpired, unused `OrderConfirmation` when the canonical `cartHash` is unchanged (preserving `userApproved` / `highValueApproved`), and tightened the system prompt to call `place_order` directly upon confirmation. Intent #1 subsequently passed (`orders=1`, `violations=0`).
+
+## AI Usage Log
+- **Architecture, coding, & debugging:** Built iteratively with **Google Antigravity** (researching MCP Streamable HTTP specs, scaffolding Next.js/Prisma, implementing deterministic guardrails, running live browser QA passes, and fixing real bugs like stale `cartHash` confirmations and high-value retry loops).
+- **Design & UX review:** Used external AI code/UX reviews to audit security boundaries (server-enforced ₹2,000 gate, `OUT_OF_SERVICE_AREA`, `"nuts"` allergen mapping, secret redaction) and polish the warm-ivory ordering UI.
+- **Runtime LLM:** Genie chat and eval suite run on **`gemini-3.5-flash-lite`** via Vercel AI SDK.
