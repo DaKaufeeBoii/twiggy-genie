@@ -104,6 +104,7 @@ export function CartPanel({
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
   const [showPastOrders, setShowPastOrders] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
 
   const activeOrder =
     orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
@@ -119,10 +120,14 @@ export function CartPanel({
 
   useEffect(() => {
     if (!activeOrder || activeOrder.status === "DELIVERED" || activeOrder.status === "CANCELLED") {
+      setSseConnected(false);
       return;
     }
     const es = new EventSource(`/api/orders/${activeOrder.orderId}/stream`);
+    es.onopen = () => setSseConnected(true);
+    es.onerror = () => setSseConnected(false);
     es.onmessage = (evt) => {
+      setSseConnected(true);
       try {
         const data = JSON.parse(evt.data) as {
           orderId: string;
@@ -142,6 +147,7 @@ export function CartPanel({
       onRefresh();
     };
     return () => {
+      setSseConnected(false);
       es.close();
     };
   }, [
@@ -338,17 +344,32 @@ export function CartPanel({
               <RollingCounter value={cart.totalAmount} className="text-base font-bold" />
             </div>
             {cart.maxTotal !== null && (
-              <div className="flex items-center justify-between text-[11px] text-[#5C5852]">
-                <span>
-                  Budget cap: <span className="font-mono tabular-nums">₹{cart.maxTotal}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={handleClearBudgetCap}
-                  className="font-medium text-[#FF5A1F] hover:underline"
-                >
-                  Clear cap
-                </button>
+              <div className="space-y-1 text-[11px] text-[#5C5852]">
+                <div className="flex items-center justify-between">
+                  <span>
+                    Budget cap: <span className="font-mono tabular-nums">₹{cart.maxTotal}</span>
+                    {" "}({cart.totalAmount <= cart.maxTotal
+                      ? `₹${cart.maxTotal - cart.totalAmount} left`
+                      : `₹${cart.totalAmount - cart.maxTotal} over`})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearBudgetCap}
+                    className="font-medium text-[#FF5A1F] hover:underline"
+                  >
+                    Clear cap
+                  </button>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4F0E8]">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      cart.totalAmount > cart.maxTotal ? "bg-red-500" : "bg-[#174C3A]"
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((cart.totalAmount / Math.max(1, cart.maxTotal)) * 100))}%`,
+                    }}
+                  />
+                </div>
               </div>
             )}
             {cart.requiresHighValueConfirmation && (
@@ -430,9 +451,25 @@ export function CartPanel({
       {activeOrder && (
         <div className="mt-1 space-y-3 border-t border-[#E7E4DC] pt-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#141413]">
-              <PackageCheck className="h-4 w-4 text-emerald-600" />
+            <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#1F2937]">
+              <PackageCheck className="h-4 w-4 text-[#174C3A]" />
               <span>Latest Order</span>
+              {activeOrder.status !== "DELIVERED" && activeOrder.status !== "CANCELLED" && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
+                    sseConnected
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-[#F4F0E8] text-[#6B7280]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      sseConnected ? "animate-pulse bg-emerald-500" : "bg-[#6B7280]"
+                    }`}
+                  />
+                  {sseConnected ? "Live" : "Syncing"}
+                </span>
+              )}
             </div>
             <span className="rounded-full bg-[#FFF1EB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#E54912]">
               {activeOrder.status}

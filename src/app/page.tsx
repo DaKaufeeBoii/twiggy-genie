@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { LogOut, Settings, UtensilsCrossed } from "lucide-react";
+import { LogOut, MessageSquarePlus, Settings, Terminal } from "lucide-react";
 import { AuthModal, type UserProfile } from "@/components/AuthModal";
 import { CartPanel, type CartData, type OrderData } from "@/components/CartPanel";
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
+import { McpConnectModal } from "@/components/McpConnectModal";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
+import { TwiggyLogo } from "@/components/TwiggyLogo";
 import { PillNav } from "@/components/ui/PillNav";
 
 export default function HomePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showMcp, setShowMcp] = useState(false);
+  const [chatEpoch, setChatEpoch] = useState(0);
   const [cart, setCart] = useState<CartData | null>(null);
   const [orders, setOrders] = useState<OrderData[]>([]);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
@@ -90,24 +94,22 @@ export default function HomePage() {
   return (
     <div className="flex h-screen flex-col bg-[#FAF8F4]">
       {/* Sticky Glass Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E7E4DC] bg-white/80 px-4 py-3 backdrop-blur-md sm:px-6">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E8E1D8] bg-white/85 px-4 py-3 backdrop-blur-md sm:px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FF5A1F] text-white shadow-sm">
-            <UtensilsCrossed className="h-4 w-4" />
-          </div>
+          <TwiggyLogo className="h-8 w-8 rounded-xl shadow-sm" />
           <div>
-            <h1 className="font-display text-sm font-bold leading-tight text-[#141413]">
+            <h1 className="font-display text-sm font-bold leading-tight text-[#1F2937]">
               Twiggy Genie
             </h1>
-            <p className="font-mono text-[10px] text-[#8A847A]">MCP-powered ordering</p>
+            <p className="font-mono text-[10px] text-[#6B7280]">MCP-powered ordering</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs sm:gap-3">
-          <div className="hidden items-center gap-1.5 rounded-full border border-[#E7E4DC] bg-[#FAF8F4] px-3 py-1 text-[#5C5852] md:flex">
-            <span className="font-medium text-[#141413]">{user.city}</span>
+        <div className="flex items-center gap-2 text-xs sm:gap-2.5">
+          <div className="hidden items-center gap-1.5 rounded-full border border-[#E8E1D8] bg-[#FAF7F2] px-3 py-1 text-[#4B5563] md:flex">
+            <span className="font-medium text-[#1F2937]">{user.city}</span>
             <span className="text-[#DCD7CC]">•</span>
-            <span className="font-mono text-[11px] uppercase">{user.diet}</span>
+            <span className="font-mono text-[11px] uppercase text-[#174C3A]">{user.diet}</span>
             {user.allergens.length > 0 && (
               <>
                 <span className="text-[#DCD7CC]">•</span>
@@ -119,17 +121,38 @@ export default function HomePage() {
           </div>
           <button
             type="button"
-            onClick={() => setShowProfile(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E4DC] bg-white px-3 py-1.5 font-medium text-[#141413] transition-colors hover:bg-[#F4F1EA]"
+            onClick={() => {
+              setChatEpoch((e) => e + 1);
+              setExternalMsg(null);
+            }}
+            title="Start a new chat (keeps your active cart)"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E8E1D8] bg-white px-2.5 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
           >
-            <Settings className="h-3.5 w-3.5 text-[#5C5852]" />
+            <MessageSquarePlus className="h-3.5 w-3.5 text-[#6B7280]" />
+            <span className="hidden sm:inline">New chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMcp(true)}
+            title="Connect an external AI assistant via MCP"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E8E1D8] bg-white px-2.5 py-1.5 font-mono text-[11px] font-medium text-[#174C3A] transition-colors hover:bg-[#174C3A]/10"
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">MCP</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowProfile(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E8E1D8] bg-white px-3 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
+          >
+            <Settings className="h-3.5 w-3.5 text-[#6B7280]" />
             <span className="hidden sm:inline">Profile</span>
           </button>
           <button
             type="button"
             onClick={handleLogout}
             title="Sign out"
-            className="inline-flex items-center justify-center rounded-full border border-[#E7E4DC] bg-white p-1.5 text-[#5C5852] transition-colors hover:bg-[#F4F1EA] hover:text-[#141413]"
+            className="inline-flex items-center justify-center rounded-full border border-[#E8E1D8] bg-white p-1.5 text-[#6B7280] transition-colors hover:bg-[#F4F0E8] hover:text-[#1F2937]"
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>
@@ -157,7 +180,7 @@ export default function HomePage() {
           }`}
         >
           <ChatPanel
-            key={user.id}
+            key={`${user.id}-${chatEpoch}`}
             onToolsComplete={fetchCartAndOrders}
             externalMessage={externalMsg}
             onClearExternalMessage={() => setExternalMsg(null)}
@@ -190,6 +213,7 @@ export default function HomePage() {
           onUpdated={(u) => setUser(u)}
         />
       )}
+      {showMcp && <McpConnectModal onClose={() => setShowMcp(false)} />}
     </div>
   );
 }

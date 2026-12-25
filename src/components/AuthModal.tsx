@@ -15,6 +15,7 @@ import {
 import { BlurText } from "./ui/BlurText";
 import { PillNav } from "./ui/PillNav";
 import { SpotlightCard } from "./ui/SpotlightCard";
+import { TwiggyLogo } from "./TwiggyLogo";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
 const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
@@ -121,13 +122,11 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
       <div className="relative z-10 mx-auto grid w-full max-w-5xl grid-cols-1 items-center gap-10 lg:grid-cols-12">
         {/* Left Hero Showcase */}
         <div className="space-y-6 lg:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E4DC] bg-white/80 px-3 py-1.5 text-xs font-medium text-[#5C5852] backdrop-blur-sm">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#FF5A1F] text-white">
-              <UtensilsCrossed className="h-3 w-3" />
-            </span>
-            <span>Twiggy Genie</span>
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E8E1D8] bg-white/90 px-2.5 py-1 text-xs font-medium text-[#4B5563]">
+            <TwiggyLogo className="h-6 w-6 rounded-lg" />
+            <span className="font-semibold text-[#1F2937]">Twiggy Genie</span>
             <span className="text-[#DCD7CC]">•</span>
-            <span className="font-mono text-[11px] text-[#FF5A1F]">MCP / Streamable HTTP</span>
+            <span className="font-mono text-[11px] text-[#174C3A]">MCP / Streamable HTTP</span>
           </div>
 
           <h1 className="font-display text-4xl font-extrabold leading-[1.08] tracking-tight text-[#141413] sm:text-5xl">

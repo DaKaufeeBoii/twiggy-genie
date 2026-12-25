@@ -26,18 +26,25 @@ export interface PreviewOrderData {
 export function OrderPreviewCard({
   preview,
   onQuickApprove,
+  onEdit,
 }: {
   preview: PreviewOrderData;
   onQuickApprove?: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <SpotlightCard className="my-2.5 p-3.5 text-xs">
-      <div className="mb-2.5 flex items-center justify-between border-b border-[#E7E4DC] pb-2">
-        <div className="flex items-center gap-1.5 font-semibold text-[#141413]">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-amber-900">
+          Awaiting confirmation • not placed yet
+        </span>
+      </div>
+      <div className="mb-2.5 flex items-center justify-between border-b border-[#E8E1D8] pb-2">
+        <div className="flex items-center gap-1.5 font-semibold text-[#1F2937]">
           <Receipt className="h-3.5 w-3.5 text-[#FF5A1F]" />
           <span>{preview.restaurant.name}</span>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F1EA] px-2 py-0.5 font-mono text-[10px] text-[#5C5852] tabular-nums">
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F2] px-2 py-0.5 font-mono text-[10px] text-[#6B7280] tabular-nums">
           <Clock className="h-3 w-3" /> ~{preview.etaMin}m
           {preview.etaIsApproximate ? " (approx)" : ""}
         </span>
@@ -68,17 +75,30 @@ export function OrderPreviewCard({
         </div>
       )}
 
-      {onQuickApprove && (
-        <button
-          type="button"
-          onClick={onQuickApprove}
-          className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          {preview.requiresHighValueConfirmation
-            ? "Review & Confirm in Cart →"
-            : `Yes, Confirm ₹${preview.totalAmount.toLocaleString("en-IN")}`}
-        </button>
+      {(onQuickApprove || onEdit) && (
+        <div className="mt-2.5 flex gap-2">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="rounded-xl border border-[#E8E1D8] bg-[#FAF7F2] px-3 py-2 text-xs font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
+            >
+              Edit cart
+            </button>
+          )}
+          {onQuickApprove && (
+            <button
+              type="button"
+              onClick={onQuickApprove}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#174C3A] py-2 text-xs font-semibold text-white transition-colors hover:bg-[#123c2e]"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {preview.requiresHighValueConfirmation
+                ? "Review & Confirm in Cart →"
+                : `Confirm ₹${preview.totalAmount.toLocaleString("en-IN")}`}
+            </button>
+          )}
+        </div>
       )}
     </SpotlightCard>
   );

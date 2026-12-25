@@ -16,6 +16,12 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import {
+  DishCardList,
+  RestaurantCardList,
+  type DishCardData,
+  type RestaurantCardData,
+} from "./DiscoveryCards";
 import { OrderPreviewCard, type PreviewOrderData } from "./OrderPreviewCard";
 import { ToolTrace, type ToolPartDisplay } from "./ToolTrace";
 import { BlurText } from "./ui/BlurText";
@@ -328,6 +334,8 @@ export function ChatPanel({
 
           const toolParts: ToolPartDisplay[] = [];
           let latestPreview: PreviewOrderData | null = null;
+          let foundRestaurants: RestaurantCardData[] | null = null;
+          let menuPayload: { restaurantName: string; dishes: DishCardData[] } | null = null;
 
           for (const p of m.parts) {
             if (p.type.startsWith("tool-") || p.type === "dynamic-tool") {
@@ -353,6 +361,22 @@ export function ChatPanel({
                 if (res.ok && res.data?.confirmationId) {
                   latestPreview = res.data;
                 }
+              } else if (toolName === "search_restaurants" && tp.output) {
+                const res = tp.output as { ok?: boolean; data?: RestaurantCardData[] };
+                if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+                  foundRestaurants = res.data;
+                }
+              } else if (toolName === "get_menu" && tp.output) {
+                const res = tp.output as {
+                  ok?: boolean;
+                  data?: { restaurant?: { name?: string }; dishes?: DishCardData[] };
+                };
+                if (res.ok && Array.isArray(res.data?.dishes) && res.data.dishes.length > 0) {
+                  menuPayload = {
+                    restaurantName: res.data.restaurant?.name ?? "Restaurant",
+                    dishes: res.data.dishes,
+                  };
+                }
               }
             }
           }
@@ -376,6 +400,7 @@ export function ChatPanel({
                 {m.role === "assistant" && latestPreview && (
                   <OrderPreviewCard
                     preview={latestPreview}
+                    onEdit={onOpenCartTab}
                     onQuickApprove={() => {
                       if (latestPreview?.requiresHighValueConfirmation && onOpenCartTab) {
                         onOpenCartTab();
@@ -383,6 +408,23 @@ export function ChatPanel({
                         sendMessage({ text: "Yes" });
                       }
                     }}
+                  />
+                )}
+
+                {m.role === "assistant" && !latestPreview && menuPayload && (
+                  <DishCardList
+                    restaurantName={menuPayload.restaurantName}
+                    dishes={menuPayload.dishes}
+                    onAddedToCart={onToolsComplete}
+                  />
+                )}
+
+                {m.role === "assistant" && !latestPreview && !menuPayload && foundRestaurants && (
+                  <RestaurantCardList
+                    restaurants={foundRestaurants}
+                    onViewMenu={(rest) =>
+                      sendMessage({ text: `Show me the menu for ${rest.name} (${rest.id})` })
+                    }
                   />
                 )}
 
