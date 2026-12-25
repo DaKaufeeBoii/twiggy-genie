@@ -11,6 +11,7 @@ import {
 } from "@/components/CartPanel";
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { McpConnectModal } from "@/components/McpConnectModal";
+import { OrderToastStack } from "@/components/OrderToastStack";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
 import { SplashScreen } from "@/components/SplashScreen";
 import { TwiggyLogo } from "@/components/TwiggyLogo";
@@ -28,17 +29,22 @@ export default function HomePage() {
   const [activeConfirmation, setActiveConfirmation] = useState<ActiveConfirmation | null>(null);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
   const [statusUpdates, setStatusUpdates] = useState<OrderStatusBanner[]>([]);
+  const [seenStatusKeys] = useState(() => new Set<string>());
   const [mobileTab, setMobileTab] = useState<"chat" | "cart">("chat");
 
   const handleOrderStatusUpdate = useCallback(
     (update: { orderId: string; status: string; restaurantName: string; etaMin: number }) => {
       const key = `${update.orderId}:${update.status}`;
-      setStatusUpdates((prev) =>
-        prev.some((x) => x.key === key) ? prev : [...prev, { ...update, key }],
-      );
+      if (seenStatusKeys.has(key)) return;
+      seenStatusKeys.add(key);
+      setStatusUpdates((prev) => [...prev.slice(-2), { ...update, key }]);
     },
-    [],
+    [seenStatusKeys],
   );
+
+  const handleDismissToast = useCallback((key: string) => {
+    setStatusUpdates((prev) => prev.filter((x) => x.key !== key));
+  }, []);
 
   const fetchCartAndOrders = useCallback(async () => {
     const [cartRes, ordersRes, confirmRes] = await Promise.all([
@@ -92,6 +98,7 @@ export default function HomePage() {
     setOrders([]);
     setExternalMsg(null);
     setStatusUpdates([]);
+    seenStatusKeys.clear();
     setMobileTab("chat");
   };
 
@@ -265,6 +272,7 @@ export default function HomePage() {
         />
       )}
       {showMcp && <McpConnectModal onClose={() => setShowMcp(false)} />}
+      <OrderToastStack toasts={statusUpdates} onDismiss={handleDismissToast} />
     </div>
   );
 }

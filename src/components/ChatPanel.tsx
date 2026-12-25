@@ -478,21 +478,6 @@ export function ChatPanel({
           );
         })}
 
-        {statusUpdates.map((u) => (
-          <div
-            key={u.key}
-            className="mx-auto flex max-w-md items-center justify-between gap-3 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
-          >
-            <span className="truncate">
-              <strong>{u.restaurantName}</strong> →{" "}
-              <span className="font-semibold">{u.status.replace(/_/g, " ")}</span>
-            </span>
-            <span className="shrink-0 font-mono text-[11px] text-emerald-700 tabular-nums">
-              ~{u.etaMin}m
-            </span>
-          </div>
-        ))}
-
         {isBusy && (
           <div className="flex items-center gap-2 px-1 text-xs">
             <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF5A1F]" />
