@@ -191,9 +191,14 @@ export function ChatPanel({
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || showScrollBtn || messages.length === 0) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [messages, status, showScrollBtn]);
+    if (!el || messages.length === 0) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 260) {
+      requestAnimationFrame(() => {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      });
+    }
+  }, [messages, status]);
 
   // Auto-grow textarea height
   useEffect(() => {
@@ -207,7 +212,7 @@ export function ChatPanel({
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollBtn(distanceFromBottom > 120);
+    setShowScrollBtn(distanceFromBottom > 180);
   };
 
   const scrollToBottom = () => {
@@ -271,9 +276,9 @@ export function ChatPanel({
         className="flex-1 space-y-4 overflow-y-auto px-4 py-5"
       >
         {messages.length === 0 && (
-          <div className="mx-auto max-w-lg py-6 text-center space-y-5">
-            <div className="space-y-2">
-              <h2 className="font-display text-2xl font-bold text-[#141413]">
+          <div className="mx-auto max-w-lg py-2 text-center space-y-3">
+            <div className="space-y-1">
+              <h2 className="font-display text-xl font-bold text-[#141413] sm:text-2xl">
                 <BlurText text="What are you craving today?" />
               </h2>
               <p className="text-xs leading-relaxed text-[#5C5852]">
@@ -281,7 +286,7 @@ export function ChatPanel({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#E7E4DC] bg-[#FAF8F4] p-4 text-left text-xs text-[#5C5852] space-y-2">
+            <div className="rounded-2xl border border-[#E7E4DC] bg-[#FAF8F4] p-3 text-left text-xs text-[#5C5852] space-y-1.5">
               <div className="font-display text-xs font-bold uppercase tracking-wider text-[#8A847A]">
                 How to order in 4 steps
               </div>
@@ -529,11 +534,13 @@ export function ChatPanel({
       <div className="border-t border-[#E7E4DC] bg-[#FAF8F4]/70 p-3">
         {(() => {
           const contextualChips: Array<{ label: string; text: string }> = [];
-          if (cartSingleItem) contextualChips.push({ label: "Make it two", text: "Make it two" });
-          if (cartItemCount > 0 && !hasActiveConfirmation) {
+          if (messages.length > 0 && cartSingleItem) {
+            contextualChips.push({ label: "Make it two", text: "Make it two" });
+          }
+          if (messages.length > 0 && cartItemCount > 0 && !hasActiveConfirmation) {
             contextualChips.push({ label: "/preview", text: "Preview my order" });
           }
-          if (hasActiveConfirmation && !requiresHighValueConfirmation) {
+          if (messages.length > 0 && hasActiveConfirmation && !requiresHighValueConfirmation) {
             contextualChips.push({ label: "Yes, confirm order", text: "Yes" });
           }
           if (cartItemCount > 0) contextualChips.push({ label: "/cart", text: "Show my cart" });
@@ -577,8 +584,8 @@ export function ChatPanel({
                 handleSubmit();
               }
             }}
-            placeholder="Ask Genie to find food, edit your cart, or track an order..."
-            className="max-h-32 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-[#141413] placeholder:text-[#8A847A] focus:outline-none"
+            placeholder="Ask Genie for food or track an order..."
+            className="min-h-[40px] max-h-32 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm leading-5 text-[#141413] placeholder:text-[#8A847A] focus:outline-none"
           />
           <button
             type="button"

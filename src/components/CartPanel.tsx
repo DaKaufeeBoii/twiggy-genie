@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ShoppingBag,
   Clock,
@@ -83,12 +83,18 @@ function useCountdown(expiresAt?: string | null) {
 export function CartPanel({
   cart,
   orders,
+  defaultBudget,
+  activeConfirmation,
+  onConfirmationChange,
   onRefresh,
   onSendQuickMessage,
   onOrderStatusUpdate,
 }: {
   cart: CartData | null;
   orders: OrderData[];
+  defaultBudget: number;
+  activeConfirmation: ActiveConfirmation | null;
+  onConfirmationChange: (c: ActiveConfirmation | null) => void;
   onRefresh: () => void;
   onSendQuickMessage: (msg: string) => void;
   onOrderStatusUpdate?: (update: {
@@ -98,13 +104,15 @@ export function CartPanel({
     etaMin: number;
   }) => void;
 }) {
-  const [confirmation, setConfirmation] = useState<ActiveConfirmation | null>(null);
+  const confirmation = activeConfirmation;
+  const setConfirmation = onConfirmationChange;
   const [groupLink, setGroupLink] = useState<string | null>(null);
   const [copiedGroup, setCopiedGroup] = useState(false);
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
   const [showPastOrders, setShowPastOrders] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
+  const lastSseStatusRef = useRef<string | null>(null);
 
   const activeOrder =
     orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
@@ -112,17 +120,12 @@ export function CartPanel({
   const countdown = useCountdown(confirmation?.expiresAt);
 
   useEffect(() => {
-    fetch("/api/orders/confirm")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setConfirmation(d?.confirmation ?? null))
-      .catch(() => {});
-  }, [cart?.totalAmount, orders.length]);
-
-  useEffect(() => {
     if (!activeOrder || activeOrder.status === "DELIVERED" || activeOrder.status === "CANCELLED") {
       setSseConnected(false);
+      lastSseStatusRef.current = null;
       return;
     }
+    lastSseStatusRef.current = activeOrder.status;
     const es = new EventSource(`/api/orders/${activeOrder.orderId}/stream`);
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
@@ -135,16 +138,20 @@ export function CartPanel({
           etaMin: number;
           restaurant?: { name: string };
         };
+        const statusChanged = lastSseStatusRef.current !== data.status;
+        lastSseStatusRef.current = data.status;
         onOrderStatusUpdate?.({
           orderId: data.orderId,
           status: data.status,
           restaurantName: data.restaurant?.name ?? activeOrder.restaurant.name,
           etaMin: data.etaMin ?? activeOrder.etaMin,
         });
+        if (statusChanged) {
+          onRefresh();
+        }
       } catch {
         // ignore parse errors
       }
-      onRefresh();
     };
     return () => {
       setSseConnected(false);
@@ -217,7 +224,7 @@ export function CartPanel({
       return;
     }
     const updated = await res.json();
-    setConfirmation((prev) => (prev ? { ...prev, ...updated } : null));
+    setConfirmation(confirmation ? { ...confirmation, ...updated } : null);
     const readyToPlace =
       updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
     if (readyToPlace) {
@@ -343,35 +350,44 @@ export function CartPanel({
               <span>Total</span>
               <RollingCounter value={cart.totalAmount} className="text-base font-bold" />
             </div>
-            {cart.maxTotal !== null && (
-              <div className="space-y-1 text-[11px] text-[#5C5852]">
-                <div className="flex items-center justify-between">
-                  <span>
-                    Budget cap: <span className="font-mono tabular-nums">₹{cart.maxTotal}</span>
-                    {" "}({cart.totalAmount <= cart.maxTotal
-                      ? `₹${cart.maxTotal - cart.totalAmount} left`
-                      : `₹${cart.totalAmount - cart.maxTotal} over`})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleClearBudgetCap}
-                    className="font-medium text-[#FF5A1F] hover:underline"
-                  >
-                    Clear cap
-                  </button>
+            {(() => {
+              const effectiveBudget = cart.maxTotal ?? defaultBudget;
+              const isHardCap = cart.maxTotal !== null;
+              const over = cart.totalAmount > effectiveBudget;
+              const diff = Math.abs(effectiveBudget - cart.totalAmount);
+              return (
+                <div className="space-y-1 text-[11px] text-[#5C5852]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      {isHardCap ? "Budget cap" : "Budget"}:{" "}
+                      <span className="font-mono tabular-nums">₹{effectiveBudget}</span>{" "}
+                      <span className={over ? "font-semibold text-red-600" : "text-[#174C3A]"}>
+                        ({over ? `₹${diff} over` : `₹${diff} left`})
+                      </span>
+                    </span>
+                    {isHardCap && (
+                      <button
+                        type="button"
+                        onClick={handleClearBudgetCap}
+                        className="font-medium text-[#FF5A1F] hover:underline"
+                      >
+                        Clear cap
+                      </button>
+                    )}
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4F0E8]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        over ? "bg-red-500" : "bg-[#174C3A]"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.round((cart.totalAmount / Math.max(1, effectiveBudget)) * 100))}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4F0E8]">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      cart.totalAmount > cart.maxTotal ? "bg-red-500" : "bg-[#174C3A]"
-                    }`}
-                    style={{
-                      width: `${Math.min(100, Math.round((cart.totalAmount / Math.max(1, cart.maxTotal)) * 100))}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
+              );
+            })()}
             {cart.requiresHighValueConfirmation && (
               <div className="flex items-start gap-1.5 rounded-xl border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
@@ -397,8 +413,11 @@ export function CartPanel({
           </button>
 
           {groupLink && (
-            <div className="break-all rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] p-2 text-[11px] text-[#5C5852]">
-              <a href={groupLink} className="font-medium text-[#FF5A1F] hover:underline">
+            <div className="break-all rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-900">
+              <div className="mb-0.5 font-semibold">
+                {copiedGroup ? "Share link copied to clipboard:" : "Share this 2-hour group link:"}
+              </div>
+              <a href={groupLink} className="font-mono text-[10px] text-[#174C3A] underline">
                 {groupLink}
               </a>
             </div>

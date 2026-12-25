@@ -19,6 +19,9 @@ export interface ToolPartDisplay {
 }
 
 function redactSensitive(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value.replace(/<\/?untrusted_restaurant_data>/gi, "").trim();
+  }
   if (Array.isArray(value)) return value.map(redactSensitive);
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
@@ -127,7 +130,7 @@ export function ToolTrace({ parts }: { parts: ToolPartDisplay[] }) {
             </span>
           ) : (
             <span className="rounded-full bg-[#174C3A]/10 px-2 py-0.5 text-[10px] font-semibold text-[#174C3A]">
-              steps complete
+              complete
             </span>
           )}
         </span>

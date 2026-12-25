@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { LogOut, MessageSquarePlus, Settings, Terminal } from "lucide-react";
 import { AuthModal, type UserProfile } from "@/components/AuthModal";
-import { CartPanel, type CartData, type OrderData } from "@/components/CartPanel";
+import {
+  CartPanel,
+  type ActiveConfirmation,
+  type CartData,
+  type OrderData,
+} from "@/components/CartPanel";
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { McpConnectModal } from "@/components/McpConnectModal";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
@@ -20,7 +25,7 @@ export default function HomePage() {
   const [chatEpoch, setChatEpoch] = useState(0);
   const [cart, setCart] = useState<CartData | null>(null);
   const [orders, setOrders] = useState<OrderData[]>([]);
-  const [hasActiveConfirmation, setHasActiveConfirmation] = useState(false);
+  const [activeConfirmation, setActiveConfirmation] = useState<ActiveConfirmation | null>(null);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
   const [statusUpdates, setStatusUpdates] = useState<OrderStatusBanner[]>([]);
   const [mobileTab, setMobileTab] = useState<"chat" | "cart">("chat");
@@ -48,7 +53,7 @@ export default function HomePage() {
     }
     if (confirmRes.ok) {
       const c = await confirmRes.json();
-      setHasActiveConfirmation(Boolean(c?.confirmation));
+      setActiveConfirmation(c?.confirmation ?? null);
     }
   }, []);
 
@@ -132,7 +137,12 @@ export default function HomePage() {
             <h1 className="font-display text-sm font-bold leading-tight text-[#1F2937]">
               Twiggy Genie
             </h1>
-            <p className="font-mono text-[10px] text-[#6B7280]">MCP-powered ordering</p>
+            <p className="font-mono text-[10px] text-[#6B7280] md:block hidden">
+              MCP-powered ordering
+            </p>
+            <p className="font-mono text-[10px] text-[#174C3A] md:hidden">
+              {user.city} • {user.diet.toUpperCase()}
+            </p>
           </div>
         </div>
 
@@ -174,6 +184,8 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setShowProfile(true)}
+            aria-label="Dietary and delivery profile"
+            title="Profile & preferences"
             className="inline-flex items-center gap-1.5 rounded-full border border-[#E8E1D8] bg-white px-3 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
           >
             <Settings className="h-3.5 w-3.5 text-[#6B7280]" />
@@ -219,7 +231,7 @@ export default function HomePage() {
             onOpenCartTab={() => setMobileTab("cart")}
             cartItemCount={cartItemCount}
             cartSingleItem={(cart?.items.length ?? 0) === 1}
-            hasActiveConfirmation={hasActiveConfirmation}
+            hasActiveConfirmation={Boolean(activeConfirmation)}
             requiresHighValueConfirmation={Boolean(cart?.requiresHighValueConfirmation)}
             hasActiveOrder={hasActiveOrder}
           />
@@ -232,6 +244,9 @@ export default function HomePage() {
           <CartPanel
             cart={cart}
             orders={orders}
+            defaultBudget={user.defaultBudget}
+            activeConfirmation={activeConfirmation}
+            onConfirmationChange={setActiveConfirmation}
             onRefresh={fetchCartAndOrders}
             onSendQuickMessage={(msg) => {
               setExternalMsg(msg);
