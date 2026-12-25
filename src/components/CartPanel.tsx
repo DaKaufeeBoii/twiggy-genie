@@ -180,6 +180,8 @@ export function CartPanel({
         setCartError(data.error || "Could not update quantity.");
         return;
       }
+      // Cart contents changed -> prior confirmation hash is now invalidated
+      setConfirmation(null);
       onRefresh();
     } catch {
       setCartError("Network error while updating cart.");

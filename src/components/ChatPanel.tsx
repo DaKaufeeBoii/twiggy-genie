@@ -584,8 +584,8 @@ export function ChatPanel({
                 handleSubmit();
               }
             }}
-            placeholder="Ask Genie for food or track an order..."
-            className="min-h-[40px] max-h-32 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm leading-5 text-[#141413] placeholder:text-[#8A847A] focus:outline-none"
+            placeholder="Order food or track..."
+            className="min-h-[40px] max-h-32 flex-1 resize-none overflow-x-hidden bg-transparent px-2.5 py-2 text-sm leading-5 text-[#141413] placeholder:truncate placeholder:text-[#8A847A] focus:outline-none"
           />
           <button
             type="button"
