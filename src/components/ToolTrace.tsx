@@ -18,6 +18,22 @@ export interface ToolPartDisplay {
   output?: unknown;
 }
 
+function redactSensitive(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactSensitive);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (/token|authorization|password|secret|apikey/i.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = redactSensitive(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 function summarizeToolCall(p: ToolPartDisplay): string {
   const out = p.output as { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } } | undefined;
   const inp = (p.input ?? {}) as Record<string, unknown>;
@@ -32,7 +48,7 @@ function summarizeToolCall(p: ToolPartDisplay): string {
   switch (p.toolName) {
     case "search_restaurants": {
       const list = Array.isArray(out.data) ? out.data : [];
-      return `Found ${list.length} safe restaurant${list.length === 1 ? "" : "s"}`;
+      return `Found ${list.length} matching restaurant${list.length === 1 ? "" : "s"}`;
     }
     case "get_menu": {
       const d = out.data as { restaurant?: { name?: string }; dishes?: unknown[] };
@@ -43,7 +59,7 @@ function summarizeToolCall(p: ToolPartDisplay): string {
       const d = out.data as { items?: Array<{ name: string; quantity: number }>; totalAmount?: number };
       const qty = typeof inp.quantity === "number" ? inp.quantity : 1;
       if (qty === 0) return "Removed item from cart";
-      return `Updated cart (${d?.items?.length ?? 0} item${d?.items?.length === 1 ? "" : "s"}, ₹${d?.totalAmount ?? 0})`;
+      return `Dietary check passed • cart updated (${d?.items?.length ?? 0} item${d?.items?.length === 1 ? "" : "s"}, ₹${d?.totalAmount ?? 0})`;
     }
     case "view_cart": {
       const d = out.data as { items?: unknown[]; totalAmount?: number };
@@ -51,11 +67,13 @@ function summarizeToolCall(p: ToolPartDisplay): string {
     }
     case "preview_order": {
       const d = out.data as { totalAmount?: number; etaMin?: number; requiresHighValueConfirmation?: boolean };
-      return `Preview ready: ₹${d?.totalAmount ?? 0} • ETA ~${d?.etaMin ?? 0} min${d?.requiresHighValueConfirmation ? " (>₹2,000 gate)" : ""}`;
+      return `Preview ready (not placed): ₹${d?.totalAmount ?? 0} • ETA ~${d?.etaMin ?? 0} min${d?.requiresHighValueConfirmation ? " (>₹2,000 gate)" : ""}`;
     }
     case "place_order": {
       const d = out.data as { orderId?: string; status?: string };
-      return `Order ${d?.status ?? "PLACED"} (${d?.orderId?.slice(0, 8) ?? ""})`;
+      return d?.orderId
+        ? `Order placed (${d.status ?? "PLACED"}, ${d.orderId.slice(0, 8)})`
+        : "Order submission pending";
     }
     case "track_order": {
       const d = out.data as { status?: string; etaMin?: number };
@@ -101,15 +119,15 @@ export function ToolTrace({ parts }: { parts: ToolPartDisplay[] }) {
           </span>
           {hasError ? (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              guardrail triggered
+              blocked
             </span>
           ) : isRunning ? (
             <span className="rounded-full bg-[#FFF1EB] px-2 py-0.5 text-[10px] font-semibold text-[#E54912]">
               running
             </span>
           ) : (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-              verified
+            <span className="rounded-full bg-[#174C3A]/10 px-2 py-0.5 text-[10px] font-semibold text-[#174C3A]">
+              steps complete
             </span>
           )}
         </span>
@@ -161,12 +179,12 @@ export function ToolTrace({ parts }: { parts: ToolPartDisplay[] }) {
                   <div className="mt-2 space-y-1.5 border-t border-[#E7E4DC]/80 pt-2">
                     {p.input !== undefined && (
                       <pre className="overflow-x-auto rounded bg-white p-2 font-mono text-[10px] text-[#5C5852] border border-[#E7E4DC]">
-                        {JSON.stringify(p.input, null, 2)}
+                        {JSON.stringify(redactSensitive(p.input), null, 2)}
                       </pre>
                     )}
                     {p.output !== undefined && (
                       <pre className="max-h-40 overflow-auto rounded bg-white p-2 font-mono text-[10px] text-[#141413] border border-[#E7E4DC]">
-                        {JSON.stringify(p.output, null, 2)}
+                        {JSON.stringify(redactSensitive(p.output), null, 2)}
                       </pre>
                     )}
                   </div>

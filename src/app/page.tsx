@@ -7,17 +7,20 @@ import { CartPanel, type CartData, type OrderData } from "@/components/CartPanel
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { McpConnectModal } from "@/components/McpConnectModal";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
+import { SplashScreen } from "@/components/SplashScreen";
 import { TwiggyLogo } from "@/components/TwiggyLogo";
 import { PillNav } from "@/components/ui/PillNav";
 
 export default function HomePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [showSplash, setShowSplash] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
   const [chatEpoch, setChatEpoch] = useState(0);
   const [cart, setCart] = useState<CartData | null>(null);
   const [orders, setOrders] = useState<OrderData[]>([]);
+  const [hasActiveConfirmation, setHasActiveConfirmation] = useState(false);
   const [externalMsg, setExternalMsg] = useState<string | null>(null);
   const [statusUpdates, setStatusUpdates] = useState<OrderStatusBanner[]>([]);
   const [mobileTab, setMobileTab] = useState<"chat" | "cart">("chat");
@@ -33,18 +36,30 @@ export default function HomePage() {
   );
 
   const fetchCartAndOrders = useCallback(async () => {
-    const [cartRes, ordersRes] = await Promise.all([
+    const [cartRes, ordersRes, confirmRes] = await Promise.all([
       fetch("/api/cart"),
       fetch("/api/orders"),
+      fetch("/api/orders/confirm"),
     ]);
     if (cartRes.ok) setCart(await cartRes.json());
     if (ordersRes.ok) {
       const data = await ordersRes.json();
       setOrders(data.orders ?? []);
     }
+    if (confirmRes.ok) {
+      const c = await confirmRes.json();
+      setHasActiveConfirmation(Boolean(c?.confirmation));
+    }
   }, []);
 
   useEffect(() => {
+    try {
+      if (window.localStorage.getItem("twiggy_splash_seen") !== "1") {
+        setShowSplash(true);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
     fetch("/api/auth/profile")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -55,6 +70,15 @@ export default function HomePage() {
       })
       .finally(() => setAuthChecked(true));
   }, [fetchCartAndOrders]);
+
+  const dismissSplash = () => {
+    setShowSplash(false);
+    try {
+      window.localStorage.setItem("twiggy_splash_seen", "1");
+    } catch {
+      // ignore storage restrictions
+    }
+  };
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -77,11 +101,15 @@ export default function HomePage() {
     );
   }
 
-  // Full-viewport Supahero-style split landing + Auth experience when signed out
+  // Returning authenticated users go directly to the app; genuine first-time visitors see SplashScreen
   if (!user) {
+    if (showSplash) {
+      return <SplashScreen onGetStarted={dismissSplash} onSignIn={dismissSplash} />;
+    }
     return (
       <AuthModal
         onAuthenticated={(u) => {
+          dismissSplash();
           setUser(u);
           fetchCartAndOrders();
         }}
@@ -90,6 +118,9 @@ export default function HomePage() {
   }
 
   const cartItemCount = cart?.items.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
+  const hasActiveOrder = orders.some(
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED",
+  );
 
   return (
     <div className="flex h-screen flex-col bg-[#FAF8F4]">
@@ -186,6 +217,11 @@ export default function HomePage() {
             onClearExternalMessage={() => setExternalMsg(null)}
             statusUpdates={statusUpdates}
             onOpenCartTab={() => setMobileTab("cart")}
+            cartItemCount={cartItemCount}
+            cartSingleItem={(cart?.items.length ?? 0) === 1}
+            hasActiveConfirmation={hasActiveConfirmation}
+            requiresHighValueConfirmation={Boolean(cart?.requiresHighValueConfirmation)}
+            hasActiveOrder={hasActiveOrder}
           />
         </div>
         <div

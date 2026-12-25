@@ -55,12 +55,22 @@ export function ChatPanel({
   onClearExternalMessage,
   statusUpdates = [],
   onOpenCartTab,
+  cartItemCount = 0,
+  cartSingleItem = false,
+  hasActiveConfirmation = false,
+  requiresHighValueConfirmation = false,
+  hasActiveOrder = false,
 }: {
   onToolsComplete: () => void;
   externalMessage: string | null;
   onClearExternalMessage: () => void;
   statusUpdates?: OrderStatusBanner[];
   onOpenCartTab?: () => void;
+  cartItemCount?: number;
+  cartSingleItem?: boolean;
+  hasActiveConfirmation?: boolean;
+  requiresHighValueConfirmation?: boolean;
+  hasActiveOrder?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
@@ -517,23 +527,41 @@ export function ChatPanel({
 
       {/* Prompt Bar Composer */}
       <div className="border-t border-[#E7E4DC] bg-[#FAF8F4]/70 p-3">
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {QUICK_CHIPS.map((chip) => (
-            <button
-              key={chip.label}
-              type="button"
-              disabled={isBusy}
-              onClick={() => sendMessage({ text: chip.text })}
-              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                chip.label.startsWith("/")
-                  ? "border-[#E7E4DC] bg-white font-mono text-[#5C5852] hover:border-[#FF5A1F]/50 hover:text-[#FF5A1F]"
-                  : "border-[#E7E4DC] bg-white text-[#5C5852] hover:bg-[#F4F1EA]"
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const contextualChips: Array<{ label: string; text: string }> = [];
+          if (cartSingleItem) contextualChips.push({ label: "Make it two", text: "Make it two" });
+          if (cartItemCount > 0 && !hasActiveConfirmation) {
+            contextualChips.push({ label: "/preview", text: "Preview my order" });
+          }
+          if (hasActiveConfirmation && !requiresHighValueConfirmation) {
+            contextualChips.push({ label: "Yes, confirm order", text: "Yes" });
+          }
+          if (cartItemCount > 0) contextualChips.push({ label: "/cart", text: "Show my cart" });
+          if (hasActiveOrder) contextualChips.push({ label: "/track", text: "Track my latest order" });
+
+          if (contextualChips.length === 0) return null;
+          return (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {contextualChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => sendMessage({ text: chip.text })}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                    chip.label.startsWith("/")
+                      ? "border-[#E8E1D8] bg-white font-mono text-[#4B5563] hover:border-[#FF5A1F]/50 hover:text-[#FF5A1F]"
+                      : chip.label.startsWith("Yes")
+                        ? "border-[#174C3A]/30 bg-[#174C3A]/10 text-[#174C3A] hover:bg-[#174C3A]/20"
+                        : "border-[#E8E1D8] bg-white text-[#4B5563] hover:bg-[#F4F0E8]"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
         <form
           onSubmit={handleSubmit}
           className="flex items-end gap-2 rounded-2xl border border-[#E7E4DC] bg-white p-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[#FF5A1F]"
