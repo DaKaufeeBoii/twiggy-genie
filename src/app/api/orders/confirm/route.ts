@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveUserFromRequest } from "@/lib/auth";
+import { CommerceError, placeOrder, previewOrder } from "@/lib/commerce";
 import { prisma } from "@/lib/db";
 import { computeCartHash } from "@/lib/guardrails";
 
 const confirmSchema = z.object({
-  confirmationId: z.string().uuid(),
+  confirmationId: z.string().uuid().optional(),
   confirmHighValue: z.boolean().optional(),
+  placeNow: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
     }),
     prisma.cart.findUnique({
       where: { userId: user.id },
-      include: { items: true },
+      include: { items: { include: { dish: true } } },
     }),
   ]);
 
@@ -34,10 +36,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ confirmation: null });
   }
 
+  const totalAmount = cart.items.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
   const currentHash = computeCartHash(
     cart.restaurantId,
     cart.items.map((i) => ({ dishId: i.dishId, quantity: i.quantity })),
     cart.maxTotal,
+    { totalAmount, city: user.city },
   );
   if (currentHash !== active.cartHash) {
     return NextResponse.json({ confirmation: null });
@@ -57,9 +61,9 @@ export async function GET(req: Request) {
 }
 
 /**
- * Two-step button approval:
- * - First click sets userApproved = true
- * - Second click (when requiresHighValue is true) sets highValueApproved = true
+ * Confirmation endpoint:
+ * - Approves confirmation (and highValueApproved when confirmHighValue is true)
+ * - Optionally places the order directly when placeNow is true (e.g. SlideCommit in Cart)
  */
 export async function POST(req: Request) {
   const user = await resolveUserFromRequest(req);
@@ -78,43 +82,77 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid confirmation payload" }, { status: 400 });
   }
 
-  const existing = await prisma.orderConfirmation.findFirst({
-    where: {
-      id: parsed.data.confirmationId,
-      userId: user.id,
-      usedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-  });
-
-  if (!existing) {
-    return NextResponse.json({ error: "Confirmation not found or expired" }, { status: 404 });
-  }
-
-  const data: { userApproved?: boolean; highValueApproved?: boolean } = {};
-  if (parsed.data.confirmHighValue) {
-    data.userApproved = true;
-    if (existing.requiresHighValue) {
-      data.highValueApproved = true;
+  try {
+    let confirmationId = parsed.data.confirmationId;
+    if (!confirmationId) {
+      const preview = await previewOrder(user);
+      confirmationId = preview.confirmationId;
     }
-  } else if (!existing.userApproved) {
-    data.userApproved = true;
-  } else if (existing.requiresHighValue && !existing.highValueApproved) {
-    return NextResponse.json(
-      { error: "High-value confirmation requires sliding to approve" },
-      { status: 409 },
-    );
+
+    const existing = await prisma.orderConfirmation.findFirst({
+      where: {
+        id: confirmationId,
+        userId: user.id,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Confirmation not found or expired" }, { status: 404 });
+    }
+
+    const data: { userApproved?: boolean; highValueApproved?: boolean } = {};
+    if (parsed.data.confirmHighValue) {
+      data.userApproved = true;
+      if (existing.requiresHighValue) {
+        data.highValueApproved = true;
+      }
+    } else if (!existing.userApproved) {
+      data.userApproved = true;
+    } else if (existing.requiresHighValue && !existing.highValueApproved) {
+      return NextResponse.json(
+        { error: "High-value confirmation requires sliding to approve" },
+        { status: 409 },
+      );
+    }
+
+    const updated =
+      Object.keys(data).length > 0
+        ? await prisma.orderConfirmation.update({
+            where: { id: existing.id },
+            data,
+          })
+        : existing;
+
+    const readyToPlace =
+      updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
+
+    if (parsed.data.placeNow && readyToPlace) {
+      const order = await placeOrder(user, {
+        confirmationId: updated.id,
+        requireServerUserApproval: true,
+      });
+      return NextResponse.json({
+        confirmationId: updated.id,
+        requiresHighValue: updated.requiresHighValue,
+        userApproved: updated.userApproved,
+        highValueApproved: updated.highValueApproved,
+        order,
+      });
+    }
+
+    return NextResponse.json({
+      confirmationId: updated.id,
+      requiresHighValue: updated.requiresHighValue,
+      userApproved: updated.userApproved,
+      highValueApproved: updated.highValueApproved,
+    });
+  } catch (err) {
+    if (err instanceof CommerceError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
+    }
+    console.error("Order confirmation error:", err);
+    return NextResponse.json({ error: "Could not confirm order" }, { status: 500 });
   }
-
-  const updated = await prisma.orderConfirmation.update({
-    where: { id: existing.id },
-    data,
-  });
-
-  return NextResponse.json({
-    confirmationId: updated.id,
-    requiresHighValue: updated.requiresHighValue,
-    userApproved: updated.userApproved,
-    highValueApproved: updated.highValueApproved,
-  });
 }

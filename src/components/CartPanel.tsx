@@ -295,33 +295,44 @@ export function CartPanel({
   };
 
   const handleConfirmClick = async (fromSlide = false) => {
-    if (!confirmation || confirming) return;
+    if (confirming) return;
+    if (!fromSlide && !confirmation) return;
     setConfirming(true);
     setCartError(null);
     try {
+      const isHighValue = fromSlide || Boolean(confirmation?.requiresHighValue);
       const res = await fetch("/api/orders/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          confirmationId: confirmation.confirmationId,
-          confirmHighValue: fromSlide && Boolean(confirmation.requiresHighValue),
+          ...(confirmation?.confirmationId ? { confirmationId: confirmation.confirmationId } : {}),
+          confirmHighValue: isHighValue,
+          placeNow: fromSlide,
         }),
       });
+      const updated = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setCartError(err.error || "Confirmation expired. Preview your order again.");
-        setConfirmation(null);
+        setCartError(updated.error || "Could not confirm order. Please check your cart or budget.");
+        if (res.status === 404) setConfirmation(null);
+        if (fromSlide) throw new Error(updated.error || "Confirmation failed");
         return;
       }
-      const updated = await res.json();
+      if (updated.order) {
+        setConfirmation(null);
+        onRefresh();
+        return;
+      }
       setConfirmation(confirmation ? { ...confirmation, ...updated } : null);
       const readyToPlace =
         updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
       if (readyToPlace) {
         onSendQuickMessage("Place my confirmed order");
       }
-    } catch {
-      setCartError("Network error while confirming order.");
+    } catch (err) {
+      if (!(err instanceof Error && err.message)) {
+        setCartError("Network error while confirming order.");
+      }
+      if (fromSlide) throw err;
     } finally {
       setConfirming(false);
     }
@@ -636,7 +647,22 @@ export function CartPanel({
             </div>
           )}
 
-          {!confirmation ? (
+          {cart.requiresHighValueConfirmation ? (
+            <div className="space-y-1.5">
+              {countdown && confirmation && (
+                <div className="flex items-center justify-between px-1 text-[10px] text-[#8A847A]">
+                  <span>Confirmation hold</span>
+                  <span className="font-mono font-semibold text-[#5C5852] tabular-nums">
+                    {countdown}
+                  </span>
+                </div>
+              )}
+              <SlideCommit
+                label={`Slide to approve & place ₹${cart.totalAmount.toLocaleString("en-IN")}`}
+                onCommit={() => handleConfirmClick(true)}
+              />
+            </div>
+          ) : !confirmation ? (
             <button
               type="button"
               onClick={() => onSendQuickMessage("Preview my order")}
@@ -654,25 +680,17 @@ export function CartPanel({
                   </span>
                 </div>
               )}
-
-              {confirmation.requiresHighValue && !confirmation.highValueApproved ? (
-                <SlideCommit
-                  label={`Slide to approve ₹${confirmation.totalAmount.toLocaleString("en-IN")}`}
-                  onCommit={() => handleConfirmClick(true)}
-                />
-              ) : (
-                <button
-                  type="button"
-                  disabled={confirming}
-                  onClick={() => handleConfirmClick(false)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {!confirmation.userApproved
-                    ? `Confirm Order (₹${confirmation.totalAmount.toLocaleString("en-IN")})`
-                    : "Confirmed — Placing..."}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={() => handleConfirmClick(false)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {!confirmation.userApproved
+                  ? `Confirm Order (₹${confirmation.totalAmount.toLocaleString("en-IN")})`
+                  : "Confirmed — Placing..."}
+              </button>
             </div>
           )}
         </div>
