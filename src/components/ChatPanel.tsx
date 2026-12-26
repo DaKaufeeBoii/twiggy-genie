@@ -91,6 +91,7 @@ export function ChatPanel({
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceOut, setVoiceOut] = useState(false);
+  const voiceOutRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
@@ -103,7 +104,7 @@ export function ChatPanel({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
     onFinish: ({ message }) => {
       onToolsComplete();
-      if (voiceOut && typeof window !== "undefined" && "speechSynthesis" in window) {
+      if (voiceOutRef.current && typeof window !== "undefined" && "speechSynthesis" in window) {
         const text = message.parts
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)
@@ -112,7 +113,9 @@ export function ChatPanel({
         if (text && lastSpokenIdRef.current !== message.id) {
           lastSpokenIdRef.current = message.id;
           window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = "en-IN";
+          window.speechSynthesis.speak(utterance);
         }
       }
     },
@@ -158,6 +161,7 @@ export function ChatPanel({
       rec.interimResults = true;
       rec.continuous = false;
       rec.maxAlternatives = 1;
+      let sent = false;
       setListening(true);
       rec.onresult = (evt) => {
         let combined = "";
@@ -169,7 +173,8 @@ export function ChatPanel({
         const transcript = combined.trim();
         if (transcript) {
           setInput(transcript);
-          if (isFinal) {
+          if (isFinal && !sent) {
+            sent = true;
             setInput("");
             sendMessage({ text: transcript });
           }
@@ -271,7 +276,19 @@ export function ChatPanel({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setVoiceOut((v) => !v)}
+            onClick={() => {
+              const next = !voiceOut;
+              voiceOutRef.current = next;
+              setVoiceOut(next);
+              if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+              } else if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                // Prime speechSynthesis on user gesture so browsers allow async playback
+                window.speechSynthesis.cancel();
+                const primer = new SpeechSynthesisUtterance("");
+                window.speechSynthesis.speak(primer);
+              }
+            }}
             title={voiceOut ? "Mute voice replies" : "Read replies aloud"}
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               voiceOut
