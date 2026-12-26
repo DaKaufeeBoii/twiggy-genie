@@ -24,13 +24,29 @@ import {
 } from "./DiscoveryCards";
 import { OrderPreviewCard, type PreviewOrderData } from "./OrderPreviewCard";
 import { ToolTrace, type ToolPartDisplay } from "./ToolTrace";
-import { BlurText } from "./ui/BlurText";
 import { ShinyText } from "./ui/ShinyText";
 
-const WELCOME_PROMPTS = [
-  "Order something spicy under ₹300 that arrives in 30 minutes",
-  "Show me top rated restaurants near me",
-  "Kuch light aur healthy under ₹250 batao",
+const WELCOME_CARDS = [
+  {
+    title: "Spicy under ₹300",
+    subtitle: "Fast delivery under 30 mins",
+    prompt: "Order something spicy under ₹300 that arrives in 30 minutes",
+  },
+  {
+    title: "Top rated nearby",
+    subtitle: "Best restaurants in your city",
+    prompt: "Show me top rated restaurants near me",
+  },
+  {
+    title: "Light & healthy",
+    subtitle: "Hinglish · budget friendly",
+    prompt: "Kuch light aur healthy under ₹250 batao",
+  },
+  {
+    title: "Chef's surprise",
+    subtitle: "Pick a safe meal for me",
+    prompt: "Surprise me with a safe, highly rated meal under ₹350",
+  },
 ];
 
 const QUICK_CHIPS = [
@@ -276,58 +292,42 @@ export function ChatPanel({
         className="flex-1 space-y-4 overflow-y-auto px-4 py-5"
       >
         {messages.length === 0 && (
-          <div className="mx-auto max-w-lg py-2 text-center space-y-3">
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold text-[#141413] sm:text-2xl">
-                <BlurText text="What are you craving today?" />
+          <div className="mx-auto flex h-full max-w-xl flex-col justify-center space-y-5 py-4 text-center">
+            <div className="space-y-1.5">
+              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[#FFF1EB] px-3 py-1 text-[11px] font-semibold text-[#E54912]">
+                <Sparkles className="h-3 w-3" />
+                <span>Personalized food assistant</span>
+              </div>
+              <h2 className="font-display text-2xl font-extrabold tracking-tight text-[#141413] sm:text-3xl">
+                What are you craving today?
               </h2>
-              <p className="text-xs leading-relaxed text-[#5C5852]">
-                Genie checks your diet, allergens, city, and budget in code—and always previews before placing an order.
+              <p className="mx-auto max-w-md text-sm leading-relaxed text-[#5C5852]">
+                Tell Genie your mood, budget, or time limit in English or Hinglish. Every pick matches your diet and allergens automatically.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#E7E4DC] bg-[#FAF8F4] p-3 text-left text-xs text-[#5C5852] space-y-1.5">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-[#8A847A]">
-                How to order in 4 steps
-              </div>
-              <ol className="space-y-1.5">
-                <li className="flex items-start gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
-                    1
-                  </span>
-                  <span>
-                    Check your <strong className="text-[#141413]">City, Diet &amp; Allergens</strong> in <strong className="text-[#141413]">Profile</strong>.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
-                    2
-                  </span>
-                  <span>
-                    Ask Genie in English, Hinglish, or tap the <strong className="text-[#141413]">mic</strong> (Chrome/Edge).
-                  </span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
-                    3
-                  </span>
-                  <span>
-                    Review the <strong className="text-[#141413]">itemized preview card</strong> and ETA.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#141413] font-mono text-[10px] font-semibold text-white">
-                    4
-                  </span>
-                  <span>
-                    Reply <strong className="text-[#141413]">&ldquo;yes&rdquo;</strong> or click <strong className="text-[#141413]">Confirm Order</strong> to track live.
-                  </span>
-                </li>
-              </ol>
+            <div className="grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
+              {WELCOME_CARDS.map((card) => (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() => sendMessage({ text: card.prompt })}
+                  className="group rounded-2xl border border-[#E7E4DC] bg-white p-3.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:-translate-y-0.5 hover:border-[#FF5A1F]/40 hover:bg-[#FFF9F6] hover:shadow-sm"
+                >
+                  <div className="font-display text-sm font-bold text-[#141413] group-hover:text-[#E54912]">
+                    {card.title}
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#6B7280]">{card.subtitle}</div>
+                </button>
+              ))}
             </div>
+          </div>
+        )}
 
-            <div className="flex flex-wrap justify-center gap-2">
-              {WELCOME_PROMPTS.map((q) => (
+        {messages.length === 0 && false && (
+          <div className="hidden">
+            <div>
+              {([] as string[]).map((q) => (
                 <button
                   key={q}
                   type="button"

@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Utensils,
 } from "lucide-react";
+import { getCuisineImage } from "@/lib/food-images";
 
 export interface RestaurantCardData {
   id: string;
@@ -60,17 +61,24 @@ export function RestaurantCardList({
       {restaurants.slice(0, 6).map((r) => (
         <div
           key={r.id}
-          className="flex flex-col justify-between rounded-xl border border-[#E8E1D8] bg-white p-3 text-xs shadow-[0_1px_2px_rgba(31,41,55,0.03)] transition-colors hover:border-[#FF5A1F]/40"
+          className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#E8E1D8] bg-white text-xs shadow-[0_1px_2px_rgba(31,41,55,0.03)] transition-colors hover:border-[#FF5A1F]/40"
         >
-          <div className="space-y-1">
+          <div className="relative h-24 w-full overflow-hidden bg-[#EDE8DE]">
+            <img
+              src={getCuisineImage(r.cuisine)}
+              alt={r.name}
+              className="h-full w-full object-cover"
+            />
+            <span className="absolute right-2 top-2 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#EBF5EE]/95 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#174C3A] tabular-nums shadow-sm">
+              <Star className="h-2.5 w-2.5 fill-current" /> {r.rating}
+            </span>
+          </div>
+          <div className="space-y-1 p-3 pb-0">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[#1F2937]">{r.name}</div>
                 <div className="text-[11px] text-[#6B7280]">{r.cuisine}</div>
               </div>
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#174C3A]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#174C3A] tabular-nums">
-                <Star className="h-2.5 w-2.5 fill-current" /> {r.rating}
-              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 font-mono text-[10px] text-[#6B7280] tabular-nums">
@@ -87,7 +95,7 @@ export function RestaurantCardList({
             </div>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between border-t border-[#F4F1EA] pt-2">
+          <div className="mt-2.5 flex items-center justify-between border-t border-[#F4F1EA] px-3 py-2">
             <span className="inline-flex items-center gap-1 text-[10px] text-[#174C3A]">
               <Utensils className="h-3 w-3" /> {r.safeDishCount} matching
             </span>

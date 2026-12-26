@@ -86,12 +86,22 @@ export function DeliveryMap({
         attributionControl: false,
       });
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 18,
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        subdomains: "abcd",
       }).addTo(mapInstance);
 
       layerRef.current = L.layerGroup().addTo(mapInstance);
       mapRef.current = mapInstance;
+
+      // Ensure tiles render properly when container starts hidden in a tab
+      const resizeObserver = new ResizeObserver(() => {
+        mapInstance?.invalidateSize();
+      });
+      if (containerRef.current) {
+        resizeObserver.observe(containerRef.current);
+      }
+      setTimeout(() => mapInstance?.invalidateSize(), 120);
 
       if (pickMode && onPickLocation) {
         mapInstance.on("click", (e) => {
@@ -209,8 +219,8 @@ export function DeliveryMap({
             <Navigation className="h-3 w-3 text-[#FF5A1F]" />
             {route.distanceKm} km road • ~{route.durationMin}m drive
           </span>
-          <span className="rounded-full bg-[#174C3A]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#174C3A]">
-            {route.source}
+          <span className="rounded-full bg-[#174C3A]/10 px-2 py-0.5 text-[9px] font-semibold text-[#174C3A]">
+            {route.isApproximate ? "Approx. route" : "Live route"}
           </span>
         </div>
       )}

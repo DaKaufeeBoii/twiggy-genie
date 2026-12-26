@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -47,6 +47,35 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
   const [locLoading, setLocLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const err = params.get("error");
+      if (!err) return;
+      const messages: Record<string, string> = {
+        google_not_configured:
+          "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment.",
+        google_denied: "Google sign-in was cancelled.",
+        google_state_mismatch: "Google sign-in session expired. Please try again.",
+        google_token_failed: "Could not complete Google sign-in. Please try again.",
+        google_profile_failed: "Could not load your Google profile. Please try again.",
+        google_email_unverified: "Your Google email address must be verified to sign in.",
+        google_oauth_error: "Something went wrong with Google sign-in. Please try again.",
+        github_not_configured:
+          "GitHub sign-in is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to your environment.",
+        github_denied: "GitHub sign-in was cancelled.",
+        github_state_mismatch: "GitHub sign-in session expired. Please try again.",
+        github_token_failed: "Could not complete GitHub sign-in. Please try again.",
+        github_profile_failed: "Could not load your GitHub profile. Please try again.",
+        github_email_unverified: "Your GitHub account needs a verified email address to sign in.",
+        github_oauth_error: "Something went wrong with GitHub sign-in. Please try again.",
+      };
+      setError(messages[err] ?? "Google sign-in failed. Please try again.");
+    } catch {
+      // ignore URL errors
+    }
+  }, []);
 
   const handleUseLocation = () => {
     if (!navigator.geolocation) {
@@ -209,6 +238,51 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
                   />
                 </div>
               )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <a
+                  href="/api/auth/google"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E7E4DC] bg-white px-3 py-2.5 text-sm font-medium text-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.04)] transition-colors hover:bg-[#FAF8F4]"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                  <span>Google</span>
+                </a>
+
+                <a
+                  href="/api/auth/github"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E7E4DC] bg-white px-3 py-2.5 text-sm font-medium text-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.04)] transition-colors hover:bg-[#FAF8F4]"
+                >
+                  <svg className="h-4 w-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                  </svg>
+                  <span>GitHub</span>
+                </a>
+              </div>
+
+              <div className="flex items-center gap-3 py-1">
+                <div className="h-px flex-1 bg-[#E7E4DC]" />
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[#8A847A]">
+                  or email
+                </span>
+                <div className="h-px flex-1 bg-[#E7E4DC]" />
+              </div>
 
               <div>
                 <label className="block text-xs font-medium text-[#5C5852]">Email</label>

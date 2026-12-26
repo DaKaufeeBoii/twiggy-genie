@@ -13,10 +13,12 @@ export function ProfileDrawer({
   user,
   onClose,
   onUpdated,
+  onOpenMcp,
 }: {
   user: UserProfile;
   onClose: () => void;
   onUpdated: (user: UserProfile) => void;
+  onOpenMcp?: () => void;
 }) {
   const [city, setCity] = useState(user.city);
   const [address, setAddress] = useState(user.address);
@@ -289,7 +291,7 @@ export function ProfileDrawer({
             </div>
           )}
 
-          <div className="mt-auto pt-3">
+          <div className="mt-auto space-y-2.5 pt-3">
             <button
               type="submit"
               disabled={saving || geoLoading}
@@ -298,6 +300,15 @@ export function ProfileDrawer({
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               {saving ? "Saving..." : "Save Profile"}
             </button>
+            {onOpenMcp && (
+              <button
+                type="button"
+                onClick={onOpenMcp}
+                className="flex w-full items-center justify-center rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] py-2 text-xs font-medium text-[#5C5852] transition-colors hover:bg-[#F4F0E8] hover:text-[#141413]"
+              >
+                Developer: Connect via MCP
+              </button>
+            )}
           </div>
         </form>
       </div>
