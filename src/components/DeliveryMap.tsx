@@ -86,10 +86,13 @@ export function DeliveryMap({
         attributionControl: false,
       });
 
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-        subdomains: "abcd",
-      }).addTo(mapInstance);
+      L.tileLayer(
+        "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5vih_1_f9e9d6dd40a48ad4755199d6",
+        {
+          maxZoom: 19,
+          subdomains: "abcd",
+        },
+      ).addTo(mapInstance);
 
       layerRef.current = L.layerGroup().addTo(mapInstance);
       mapRef.current = mapInstance;
