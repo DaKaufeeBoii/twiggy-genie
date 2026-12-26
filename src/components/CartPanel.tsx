@@ -294,7 +294,7 @@ export function CartPanel({
     if (res.ok) onRefresh();
   };
 
-  const handleConfirmClick = async () => {
+  const handleConfirmClick = async (fromSlide = false) => {
     if (!confirmation || confirming) return;
     setConfirming(true);
     setCartError(null);
@@ -304,7 +304,7 @@ export function CartPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           confirmationId: confirmation.confirmationId,
-          confirmHighValue: Boolean(confirmation.userApproved && confirmation.requiresHighValue),
+          confirmHighValue: fromSlide && Boolean(confirmation.requiresHighValue),
         }),
       });
       if (!res.ok) {
@@ -655,18 +655,16 @@ export function CartPanel({
                 </div>
               )}
 
-              {confirmation.userApproved &&
-              confirmation.requiresHighValue &&
-              !confirmation.highValueApproved ? (
+              {confirmation.requiresHighValue && !confirmation.highValueApproved ? (
                 <SlideCommit
                   label={`Slide to approve ₹${confirmation.totalAmount.toLocaleString("en-IN")}`}
-                  onCommit={handleConfirmClick}
+                  onCommit={() => handleConfirmClick(true)}
                 />
               ) : (
                 <button
                   type="button"
                   disabled={confirming}
-                  onClick={handleConfirmClick}
+                  onClick={() => handleConfirmClick(false)}
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />

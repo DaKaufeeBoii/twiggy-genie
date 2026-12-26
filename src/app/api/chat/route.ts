@@ -8,6 +8,7 @@ import {
   getGenieModel,
   getUserOrderMemorySummary,
   recordUserApprovalFromText,
+  syncUserBudgetOverrideFromText,
 } from "@/lib/agent";
 import { prisma } from "@/lib/db";
 
@@ -80,9 +81,11 @@ export async function POST(req: Request) {
     }
   }
 
-  // Server-side approval tracking from actual user reply
+  // Server-side approval & explicit budget override tracking from actual user reply
+  await syncUserBudgetOverrideFromText(user.id, lastUserText);
   await recordUserApprovalFromText(user.id, lastUserText);
-  const memorySummary = await getUserOrderMemorySummary(user);
+  const refreshedUser = (await prisma.user.findUnique({ where: { id: user.id } })) ?? user;
+  const memorySummary = await getUserOrderMemorySummary(refreshedUser);
 
   const dbMessages = verifiedChatId
     ? await prisma.chatMessage.findMany({
@@ -103,9 +106,9 @@ export async function POST(req: Request) {
   const result = streamText({
     model: getGenieModel(),
     maxOutputTokens: 1500,
-    system: buildGenieSystemPrompt(user, memorySummary),
+    system: buildGenieSystemPrompt(refreshedUser, memorySummary),
     messages: await convertToModelMessages(authoritativeMessages),
-    tools: createGenieTools(user, true),
+    tools: createGenieTools(refreshedUser, true),
     stopWhen: stepCountIs(10),
   });
 

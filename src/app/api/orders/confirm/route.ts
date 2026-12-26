@@ -92,16 +92,18 @@ export async function POST(req: Request) {
   }
 
   const data: { userApproved?: boolean; highValueApproved?: boolean } = {};
-  if (!existing.userApproved) {
+  if (parsed.data.confirmHighValue) {
+    data.userApproved = true;
+    if (existing.requiresHighValue) {
+      data.highValueApproved = true;
+    }
+  } else if (!existing.userApproved) {
     data.userApproved = true;
   } else if (existing.requiresHighValue && !existing.highValueApproved) {
-    if (!parsed.data.confirmHighValue) {
-      return NextResponse.json(
-        { error: "High-value confirmation requires explicit approval" },
-        { status: 409 },
-      );
-    }
-    data.highValueApproved = true;
+    return NextResponse.json(
+      { error: "High-value confirmation requires sliding to approve" },
+      { status: 409 },
+    );
   }
 
   const updated = await prisma.orderConfirmation.update({

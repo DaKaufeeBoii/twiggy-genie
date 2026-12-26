@@ -199,3 +199,43 @@ export async function recordUserApprovalFromText(userId: string, text: string): 
     });
   }
 }
+
+const CLEAR_BUDGET_RE =
+  /\b(no budget(?:\s+limit|\s+cap)?|remove\s+(?:the\s+)?(?:budget|cap|limit)|clear\s+(?:the\s+)?(?:budget|cap|limit)|unlimited\s+budget)\b/i;
+const BUDGET_RAISE_RE =
+  /\b(?:budget|limit|cap)\b[^.\n]{0,45}?\b(?:to|is|at|of|now)\s*₹?\s*(\d{3,6})\b|\b(?:increase|raise|bump|change|update|set)\b[^.\n]{0,35}?\b(?:budget|limit|cap)\b[^.\n]{0,35}?\b(\d{3,6})\b/i;
+
+/**
+ * Updates cart.maxTotal / user.defaultBudget strictly from the user's explicit
+ * message text when they raise or clear their budget in chat (never from LLM tool args).
+ */
+export async function syncUserBudgetOverrideFromText(userId: string, text: string): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+
+  if (CLEAR_BUDGET_RE.test(trimmed)) {
+    await prisma.cart.updateMany({
+      where: { userId },
+      data: { maxTotal: null },
+    });
+    return;
+  }
+
+  const match = BUDGET_RAISE_RE.exec(trimmed);
+  const rawNum = match?.[1] ?? match?.[2];
+  if (!rawNum) return;
+
+  const newBudget = Number(rawNum);
+  if (!Number.isFinite(newBudget) || newBudget < 100 || newBudget > 100_000) return;
+
+  await prisma.$transaction([
+    prisma.cart.updateMany({
+      where: { userId },
+      data: { maxTotal: newBudget },
+    }),
+    prisma.user.update({
+      where: { id: userId },
+      data: { defaultBudget: newBudget },
+    }),
+  ]);
+}
