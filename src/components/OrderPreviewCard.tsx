@@ -65,7 +65,7 @@ export function OrderPreviewCard({
 
       <div className="mt-2.5 flex items-center justify-between border-t border-[#E7E4DC] pt-2.5">
         <span className="text-[11px] font-medium text-[#5C5852]">Total</span>
-        <RollingCounter value={preview.totalAmount} className="text-sm font-bold text-[#141413]" />
+        <RollingCounter value={preview.totalAmount} prefix="₹" className="text-sm font-bold text-[#141413]" />
       </div>
 
       {preview.requiresHighValueConfirmation && (

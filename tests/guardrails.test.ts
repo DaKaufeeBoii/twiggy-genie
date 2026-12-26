@@ -126,6 +126,8 @@ describe("ETA & affirmative reply checks", () => {
     expect(isAffirmativeReply("Haan kar do")).toBe(true);
     expect(isAffirmativeReply("order kar do")).toBe(true);
     expect(isAffirmativeReply("hanji")).toBe(true);
+    expect(isAffirmativeReply("I confirm the high-value order of ₹2,344")).toBe(true);
+    expect(isAffirmativeReply("Confirm the high-value order")).toBe(true);
     expect(isAffirmativeReply("no, cancel it")).toBe(false);
     expect(isAffirmativeReply("make it spicy")).toBe(false);
     expect(isAffirmativeReply("ok, but remove the naan")).toBe(false);

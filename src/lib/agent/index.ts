@@ -160,10 +160,20 @@ export function createGenieTools(user: User, enforceServerUserApproval = true) {
 const AFFIRMATIVE_RE =
   /^(yes|yep|yeah|yup|confirm|confirmed|ok|okay|sure|go ahead|place it|place order|place the order|proceed|approve|approved|haan|ha|hanji|kar do|haan kar do|order kar do|done)[!.]*$/i;
 
+const EXPLICIT_CONFIRM_PHRASE_RE =
+  /^(?:i\s+(?:hereby\s+)?(?:confirm|approve)|yes[,\s]+(?:i\s+)?(?:confirm|approve|place)|confirm(?:ed)?\s+(?:the\s+)?(?:high[- ]value\s+)?order|approve\s+(?:the\s+)?(?:high[- ]value\s+)?order|place\s+(?:my|the)\s+confirmed\s+order)\b/i;
+
+const EDIT_OR_NEGATION_RE =
+  /\b(no|not|cancel|remove|change|swap|instead|but|make\s+it|add|less|more)\b/i;
+
 export function isAffirmativeReply(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  return AFFIRMATIVE_RE.test(trimmed);
+  if (AFFIRMATIVE_RE.test(trimmed)) return true;
+  if (EXPLICIT_CONFIRM_PHRASE_RE.test(trimmed) && !EDIT_OR_NEGATION_RE.test(trimmed)) {
+    return true;
+  }
+  return false;
 }
 
 /**
