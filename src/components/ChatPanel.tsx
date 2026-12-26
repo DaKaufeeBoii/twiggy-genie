@@ -91,6 +91,7 @@ export function ChatPanel({
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceOut, setVoiceOut] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const voiceOutRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -99,12 +100,50 @@ export function ChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const transcriptRef = useRef("");
+  const holdingRef = useRef(false);
+  const holdStartRef = useRef(0);
+
+  const cleanTextForSpeech = (raw: string): string =>
+    raw
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[`*_#>-]/g, " ")
+      .replace(/₹\s*(\d+)/g, "rupees $1")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const stopSpeaking = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
+
+  const speakText = (rawText: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const cleaned = cleanTextForSpeech(rawText);
+    if (!cleaned) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = "en-IN";
+    utterance.rate = 1.03;
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => v.lang.toLowerCase() === "en-in" && /google|microsoft|natural/i.test(v.name)) ||
+      voices.find((v) => v.lang.toLowerCase() === "en-in") ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("en-gb"));
+    if (preferred) utterance.voice = preferred;
+    utterance.onstart = () => setIsSpeaking(true);
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  };
 
   const { messages, sendMessage, status, error, stop } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
     onFinish: ({ message }) => {
       onToolsComplete();
-      if (voiceOutRef.current && typeof window !== "undefined" && "speechSynthesis" in window) {
+      if (voiceOutRef.current) {
         const text = message.parts
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)
@@ -112,22 +151,22 @@ export function ChatPanel({
           .trim();
         if (text && lastSpokenIdRef.current !== message.id) {
           lastSpokenIdRef.current = message.id;
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = "en-IN";
-          window.speechSynthesis.speak(utterance);
+          speakText(text);
         }
       }
     },
   });
 
-  const handleToggleMic = () => {
-    setVoiceError(null);
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
+  const startHoldToSpeak = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isBusy || holdingRef.current) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture is unavailable
     }
+    setVoiceError(null);
+    stopSpeaking();
 
     type SpeechRecInstance = {
       lang: string;
@@ -157,47 +196,68 @@ export function ChatPanel({
     try {
       const rec = new SpeechRec();
       recognitionRef.current = rec;
+      transcriptRef.current = "";
+      holdingRef.current = true;
+      holdStartRef.current = Date.now();
       rec.lang = "en-IN";
       rec.interimResults = true;
-      rec.continuous = false;
+      rec.continuous = true;
       rec.maxAlternatives = 1;
-      let sent = false;
       setListening(true);
+
       rec.onresult = (evt) => {
         let combined = "";
-        let isFinal = false;
         for (let i = 0; i < evt.results.length; i++) {
-          combined += evt.results[i][0].transcript;
-          if (evt.results[i].isFinal) isFinal = true;
+          combined += evt.results[i][0].transcript + " ";
         }
         const transcript = combined.trim();
         if (transcript) {
+          transcriptRef.current = transcript;
           setInput(transcript);
-          if (isFinal && !sent) {
-            sent = true;
-            setInput("");
-            sendMessage({ text: transcript });
-          }
         }
       };
+
       rec.onerror = (evt) => {
+        holdingRef.current = false;
         setListening(false);
+        if (evt.error === "aborted") return;
         const msg =
           evt.error === "not-allowed"
             ? "Microphone permission denied. Allow mic access in browser settings."
             : evt.error === "no-speech"
-              ? "No speech detected. Please try speaking again."
+              ? "No speech detected. Hold the mic button while speaking."
               : `Voice error: ${evt.error}`;
         setVoiceError(msg);
       };
+
       rec.onend = () => {
         setListening(false);
         recognitionRef.current = null;
+        const finalText = transcriptRef.current.trim();
+        transcriptRef.current = "";
+        if (finalText) {
+          setInput("");
+          sendMessage({ text: finalText });
+        } else if (Date.now() - holdStartRef.current < 350) {
+          setVoiceError("Hold the mic button while speaking, then release to send.");
+        }
       };
+
       rec.start();
     } catch {
+      holdingRef.current = false;
       setListening(false);
-      setVoiceError("Could not start microphone.");
+      setVoiceError("Could not start microphone. Please try again.");
+    }
+  };
+
+  const stopHoldToSpeak = () => {
+    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      setListening(false);
     }
   };
 
@@ -274,6 +334,16 @@ export function ChatPanel({
           )}
         </div>
         <div className="flex items-center gap-2">
+          {isSpeaking && (
+            <button
+              type="button"
+              onClick={stopSpeaking}
+              className="inline-flex items-center gap-1 rounded-full border border-[#FF5A1F]/40 bg-[#FFF1EB] px-2.5 py-1 text-[11px] font-medium text-[#E54912] hover:bg-[#FFE4D6]"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              <span>Stop</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -488,6 +558,14 @@ export function ChatPanel({
                         </>
                       )}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => speakText(combinedText)}
+                      title="Listen to reply"
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[#8A847A] hover:bg-[#F4F1EA] hover:text-[#141413]"
+                    >
+                      <Volume2 className="h-3 w-3" /> Listen
+                    </button>
                   </div>
                 )}
               </div>
@@ -515,7 +593,7 @@ export function ChatPanel({
         {listening && (
           <div className="flex items-center gap-2 rounded-xl border border-[#FF5A1F]/30 bg-[#FFF1EB] p-2.5 text-xs font-medium text-[#E54912]">
             <span className="h-2 w-2 animate-ping rounded-full bg-[#FF5A1F]" />
-            <span>Listening... speak your order now (tap mic again to stop).</span>
+            <span>Listening… release the mic button to send.</span>
           </div>
         )}
       </div>
@@ -591,12 +669,15 @@ export function ChatPanel({
           />
           <button
             type="button"
-            onClick={handleToggleMic}
+            onPointerDown={startHoldToSpeak}
+            onPointerUp={stopHoldToSpeak}
+            onPointerCancel={stopHoldToSpeak}
+            onContextMenu={(e) => e.preventDefault()}
             disabled={isBusy}
-            title="Voice order (en-IN)"
-            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+            title="Hold to speak (en-IN)"
+            className={`inline-flex h-9 w-9 shrink-0 touch-none select-none items-center justify-center rounded-xl border transition-all ${
               listening
-                ? "border-red-300 bg-red-50 text-red-600"
+                ? "scale-110 border-[#FF5A1F] bg-[#FFF1EB] text-[#E54912] ring-2 ring-[#FF5A1F]/30"
                 : "border-[#E7E4DC] bg-[#FAF8F4] text-[#5C5852] hover:bg-[#F4F1EA]"
             }`}
           >

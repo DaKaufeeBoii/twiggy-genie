@@ -72,6 +72,7 @@ export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserPro
         github_oauth_error: "Something went wrong with GitHub sign-in. Please try again.",
       };
       setError(messages[err] ?? "Google sign-in failed. Please try again.");
+      window.history.replaceState({}, "", window.location.pathname);
     } catch {
       // ignore URL errors
     }
