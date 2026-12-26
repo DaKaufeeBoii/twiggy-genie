@@ -80,7 +80,12 @@ export async function POST(
     return NextResponse.json({ error: "Group order link not found or expired" }, { status: 404 });
   }
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
   const parsed = groupAddSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -127,49 +132,55 @@ export async function POST(
     );
   }
 
-  const existingCart = await prisma.cart.findUnique({
-    where: { userId: session.owner.id },
-    include: { items: { include: { dish: true } } },
-  });
+  try {
+    await prisma.$transaction(async (tx) => {
+      const existingCart = await tx.cart.findUnique({
+        where: { userId: session.owner.id },
+        include: { items: { include: { dish: true } } },
+      });
 
-  if (
-    existingCart &&
-    existingCart.restaurantId &&
-    existingCart.restaurantId !== dish.restaurantId &&
-    existingCart.items.length > 0
-  ) {
-    return NextResponse.json(
-      { error: "Group cart is locked to another restaurant. Ask the host to clear or switch." },
-      { status: 409 },
-    );
-  }
+      if (
+        existingCart &&
+        existingCart.restaurantId &&
+        existingCart.restaurantId !== dish.restaurantId &&
+        existingCart.items.length > 0
+      ) {
+        throw Object.assign(
+          new Error("Group cart is locked to another restaurant. Ask the host to clear or switch."),
+          { status: 409 },
+        );
+      }
 
-  const existingItem = existingCart?.items.find((i) => i.dishId === dish.id);
-  const newQty = (existingItem?.quantity ?? 0) + parsed.data.quantity;
-  const currentTotal =
-    existingCart?.items.reduce((s, i) => s + i.dish.price * i.quantity, 0) ?? 0;
-  const projectedTotal = currentTotal + dish.price * parsed.data.quantity;
+      const existingItem = existingCart?.items.find((i) => i.dishId === dish.id);
+      const newQty = (existingItem?.quantity ?? 0) + parsed.data.quantity;
+      const currentTotal =
+        existingCart?.items.reduce((s, i) => s + i.dish.price * i.quantity, 0) ?? 0;
+      const projectedTotal = currentTotal + dish.price * parsed.data.quantity;
 
-  if (existingCart?.maxTotal != null && projectedTotal > existingCart.maxTotal) {
-    return NextResponse.json(
-      { error: `Adding this item exceeds the host's ₹${existingCart.maxTotal} cart cap.` },
-      { status: 400 },
-    );
-  }
+      if (existingCart?.maxTotal != null && projectedTotal > existingCart.maxTotal) {
+        throw Object.assign(
+          new Error(`Adding this item exceeds the host's ₹${existingCart.maxTotal} cart cap.`),
+          { status: 400 },
+        );
+      }
 
-  await prisma.$transaction(async (tx) => {
-    const cart = await tx.cart.upsert({
-      where: { userId: session.owner.id },
-      update: { restaurantId: dish.restaurantId },
-      create: { userId: session.owner.id, restaurantId: dish.restaurantId },
+      const cart = await tx.cart.upsert({
+        where: { userId: session.owner.id },
+        update: { restaurantId: dish.restaurantId },
+        create: { userId: session.owner.id, restaurantId: dish.restaurantId },
+      });
+
+      await tx.cartItem.upsert({
+        where: { cartId_dishId: { cartId: cart.id, dishId: dish.id } },
+        update: { quantity: newQty },
+        create: { cartId: cart.id, dishId: dish.id, quantity: newQty },
+      });
     });
-
-    await tx.cartItem.upsert({
-      where: { cartId_dishId: { cartId: cart.id, dishId: dish.id } },
-      update: { quantity: newQty },
-      create: { cartId: cart.id, dishId: dish.id, quantity: newQty },
-    });
-  });
+  } catch (err) {
+    const status = (err as { status?: number })?.status ?? 400;
+    const message = err instanceof Error ? err.message : "Could not add item to group cart";
+    return NextResponse.json({ error: message }, { status });
+  }
 
   const updatedCart = await viewCart(session.owner);
   return NextResponse.json({

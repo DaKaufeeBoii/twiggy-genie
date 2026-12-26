@@ -106,6 +106,9 @@ export default function HomePage() {
     setUser(null);
     setCart(null);
     setOrders([]);
+    setActiveConfirmation(null);
+    setShowProfile(false);
+    setShowMcp(false);
     setExternalMsg(null);
     setStatusUpdates([]);
     seenStatusKeys.clear();
@@ -191,10 +194,10 @@ export default function HomePage() {
                 setExternalMsg(null);
               }}
               title="Start a new chat (keeps your active cart)"
-              className="hidden items-center gap-1 rounded-full border border-[#E8E1D8] bg-white px-2.5 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8] md:inline-flex"
+              className="inline-flex items-center gap-1 rounded-full border border-[#E8E1D8] bg-white px-2.5 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
             >
               <MessageSquarePlus className="h-3.5 w-3.5 text-[#6B7280]" />
-              <span>New chat</span>
+              <span className="hidden sm:inline">New chat</span>
             </button>
           )}
           <button

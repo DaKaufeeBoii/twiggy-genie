@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCityCoordinates, resolveUserFromRequest } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getCuisineImage, getDishImage } from "@/lib/food-images";
-import { isDietCompatible } from "@/lib/guardrails";
+import { findAllergenConflicts, isDietCompatible } from "@/lib/guardrails";
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
@@ -45,7 +45,6 @@ export async function GET(req: Request) {
   });
 
   const cuisinesSet = new Set<string>();
-  const userAllergens = new Set(user.allergens.map((a) => a.toLowerCase()));
 
   const items = restaurants
     .map((r) => {
@@ -53,15 +52,13 @@ export async function GET(req: Request) {
 
       const safeDishes = r.dishes.filter((d) => {
         if (!isDietCompatible(user.diet, d)) return false;
-        const dishAllergens = d.allergens.map((a) => a.toLowerCase());
-        return !dishAllergens.some((a) => userAllergens.has(a));
+        return findAllergenConflicts(user.allergens, d.allergens).length === 0;
       });
 
       const distanceKm = haversineKm(userLat, userLng, r.lat, r.lng);
-      const basePrep = r.dishes.length > 0
-        ? Math.round(r.dishes.reduce((sum, d) => sum + d.prepMinutes, 0) / r.dishes.length)
-        : 18;
-      const estimatedEtaMin = Math.max(15, basePrep + Math.round(distanceKm * 3));
+      const minPrep =
+        r.dishes.length > 0 ? Math.min(...r.dishes.map((d) => d.prepMinutes)) : 18;
+      const estimatedEtaMin = minPrep + Math.max(5, Math.round(distanceKm * 2.5 + 5));
       const pool = safeDishes.length > 0 ? safeDishes : r.dishes;
       const startingPrice = pool.length > 0 ? Math.min(...pool.map((d) => d.price)) : 199;
       const featuredDish = pool[0];

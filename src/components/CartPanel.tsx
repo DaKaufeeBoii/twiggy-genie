@@ -110,24 +110,37 @@ export function CartPanel({
   const [groupLink, setGroupLink] = useState<string | null>(null);
   const [copiedGroup, setCopiedGroup] = useState(false);
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [cartError, setCartError] = useState<string | null>(null);
   const [showPastOrders, setShowPastOrders] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
   const lastSseStatusRef = useRef<string | null>(null);
+  const onRefreshRef = useRef(onRefresh);
+  const onOrderStatusUpdateRef = useRef(onOrderStatusUpdate);
+
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+    onOrderStatusUpdateRef.current = onOrderStatusUpdate;
+  }, [onRefresh, onOrderStatusUpdate]);
 
   const activeOrder =
     orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED") ?? orders[0];
   const pastOrders = orders.filter((o) => o.orderId !== activeOrder?.orderId);
   const countdown = useCountdown(confirmation?.expiresAt);
 
+  const activeOrderId = activeOrder?.orderId;
+  const activeOrderStatus = activeOrder?.status;
+  const activeRestaurantName = activeOrder?.restaurant.name ?? "";
+  const activeOrderEta = activeOrder?.etaMin ?? 0;
+
   useEffect(() => {
-    if (!activeOrder || activeOrder.status === "DELIVERED" || activeOrder.status === "CANCELLED") {
+    if (!activeOrderId || activeOrderStatus === "DELIVERED" || activeOrderStatus === "CANCELLED") {
       setSseConnected(false);
       lastSseStatusRef.current = null;
       return;
     }
-    lastSseStatusRef.current = activeOrder.status;
-    const es = new EventSource(`/api/orders/${activeOrder.orderId}/stream`);
+    lastSseStatusRef.current = activeOrderStatus ?? null;
+    const es = new EventSource(`/api/orders/${activeOrderId}/stream`);
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
     es.onmessage = (evt) => {
@@ -141,14 +154,14 @@ export function CartPanel({
         };
         const statusChanged = lastSseStatusRef.current !== data.status;
         lastSseStatusRef.current = data.status;
-        onOrderStatusUpdate?.({
+        onOrderStatusUpdateRef.current?.({
           orderId: data.orderId,
           status: data.status,
-          restaurantName: data.restaurant?.name ?? activeOrder.restaurant.name,
-          etaMin: data.etaMin ?? activeOrder.etaMin,
+          restaurantName: data.restaurant?.name ?? activeRestaurantName,
+          etaMin: data.etaMin ?? activeOrderEta,
         });
         if (statusChanged) {
-          onRefresh();
+          onRefreshRef.current();
         }
       } catch {
         // ignore parse errors
@@ -158,14 +171,7 @@ export function CartPanel({
       setSseConnected(false);
       es.close();
     };
-  }, [
-    activeOrder?.orderId,
-    activeOrder?.status,
-    activeOrder?.restaurant.name,
-    activeOrder?.etaMin,
-    onRefresh,
-    onOrderStatusUpdate,
-  ]);
+  }, [activeOrderId, activeOrderStatus === "DELIVERED" || activeOrderStatus === "CANCELLED"]);
 
   const handleUpdateQty = async (dishId: string, nextQty: number) => {
     setCartError(null);
@@ -193,18 +199,22 @@ export function CartPanel({
 
   const handleShareGroup = async () => {
     setCartError(null);
-    const res = await fetch("/api/group", { method: "POST" });
-    if (!res.ok) {
-      setCartError("Could not create group order link.");
-      return;
+    try {
+      const res = await fetch("/api/group", { method: "POST" });
+      if (!res.ok) {
+        setCartError("Could not create group order link.");
+        return;
+      }
+      const data = (await res.json()) as { sharePath: string };
+      const fullUrl = `${window.location.origin}${data.sharePath}`;
+      setGroupLink(fullUrl);
+      navigator.clipboard?.writeText(fullUrl).then(() => {
+        setCopiedGroup(true);
+        setTimeout(() => setCopiedGroup(false), 2000);
+      }).catch(() => {});
+    } catch {
+      setCartError("Network error while creating group order link.");
     }
-    const data = (await res.json()) as { sharePath: string };
-    const fullUrl = `${window.location.origin}${data.sharePath}`;
-    setGroupLink(fullUrl);
-    navigator.clipboard?.writeText(fullUrl).then(() => {
-      setCopiedGroup(true);
-      setTimeout(() => setCopiedGroup(false), 2000);
-    }).catch(() => {});
   };
 
   const handleClearBudgetCap = async () => {
@@ -213,31 +223,51 @@ export function CartPanel({
   };
 
   const handleConfirmClick = async () => {
-    if (!confirmation) return;
+    if (!confirmation || confirming) return;
+    setConfirming(true);
     setCartError(null);
-    const res = await fetch("/api/orders/confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmationId: confirmation.confirmationId }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      setCartError(err.error || "Confirmation expired. Preview your order again.");
-      setConfirmation(null);
-      return;
-    }
-    const updated = await res.json();
-    setConfirmation(confirmation ? { ...confirmation, ...updated } : null);
-    const readyToPlace =
-      updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
-    if (readyToPlace) {
-      onSendQuickMessage("Place my confirmed order");
+    try {
+      const res = await fetch("/api/orders/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirmationId: confirmation.confirmationId,
+          confirmHighValue: Boolean(confirmation.userApproved && confirmation.requiresHighValue),
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setCartError(err.error || "Confirmation expired. Preview your order again.");
+        setConfirmation(null);
+        return;
+      }
+      const updated = await res.json();
+      setConfirmation(confirmation ? { ...confirmation, ...updated } : null);
+      const readyToPlace =
+        updated.userApproved && (!updated.requiresHighValue || updated.highValueApproved);
+      if (readyToPlace) {
+        onSendQuickMessage("Place my confirmed order");
+      }
+    } catch {
+      setCartError("Network error while confirming order.");
+    } finally {
+      setConfirming(false);
     }
   };
 
   const handleCancelOrder = async (orderId: string) => {
-    const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
-    if (res.ok) onRefresh();
+    setCartError(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setCartError(err.error || "Could not cancel this order.");
+        return;
+      }
+      onRefresh();
+    } catch {
+      setCartError("Network error while cancelling order.");
+    }
   };
 
   const itemCount = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
@@ -455,8 +485,9 @@ export function CartPanel({
               ) : (
                 <button
                   type="button"
+                  disabled={confirming}
                   onClick={handleConfirmClick}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {!confirmation.userApproved
@@ -511,7 +542,11 @@ export function CartPanel({
           </div>
 
           {activeOrder.status !== "CANCELLED" && (
-            <DeliveryMap orderId={activeOrder.orderId} heightClass="h-40" />
+            <DeliveryMap
+              orderId={activeOrder.orderId}
+              orderStatus={activeOrder.status}
+              heightClass="h-40"
+            />
           )}
 
           {activeOrder.status !== "CANCELLED" && (

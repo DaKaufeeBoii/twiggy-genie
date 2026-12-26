@@ -343,7 +343,7 @@ export async function addToCart(user: User, input: AddToCartInput) {
       if (remaining === 0) {
         await prisma.cart.update({
           where: { id: existingCart.id },
-          data: { restaurantId: null, maxTotal: input.maxTotal ?? existingCart.maxTotal },
+          data: { restaurantId: null, maxTotal: input.maxTotal ?? null },
         });
       }
     }
@@ -387,51 +387,51 @@ export async function addToCart(user: User, input: AddToCartInput) {
     );
   }
 
-  const existingCart = await prisma.cart.findUnique({
-    where: { userId: user.id },
-    include: { items: { include: { dish: true } } },
-  });
+  await prisma.$transaction(async (tx) => {
+    const existingCart = await tx.cart.findUnique({
+      where: { userId: user.id },
+      include: { items: { include: { dish: true } } },
+    });
 
-  // Guardrail 4: Single-restaurant cart enforcement
-  if (
-    existingCart &&
-    existingCart.restaurantId &&
-    existingCart.restaurantId !== dish.restaurantId &&
-    existingCart.items.length > 0 &&
-    !input.replaceCart
-  ) {
-    throw new CommerceError(
-      "MIXED_RESTAURANT_CART",
-      `Your cart already has items from another restaurant. Pass replace_cart: true to clear it and switch to ${dish.restaurant.name}.`,
-      { currentRestaurantId: existingCart.restaurantId, newRestaurantId: dish.restaurantId },
-    );
-  }
+    // Guardrail 4: Single-restaurant cart enforcement
+    if (
+      existingCart &&
+      existingCart.restaurantId &&
+      existingCart.restaurantId !== dish.restaurantId &&
+      existingCart.items.length > 0 &&
+      !input.replaceCart
+    ) {
+      throw new CommerceError(
+        "MIXED_RESTAURANT_CART",
+        `Your cart already has items from another restaurant. Pass replace_cart: true to clear it and switch to ${dish.restaurant.name}.`,
+        { currentRestaurantId: existingCart.restaurantId, newRestaurantId: dish.restaurantId },
+      );
+    }
 
-  // Model can only lower an existing maxTotal cap, never raise it
-  const effectiveMaxTotal =
-    existingCart?.maxTotal != null && input.maxTotal !== undefined
-      ? Math.min(existingCart.maxTotal, input.maxTotal)
-      : (input.maxTotal ?? existingCart?.maxTotal ?? null);
+    // Model can only lower an existing maxTotal cap, never raise it
+    const effectiveMaxTotal =
+      existingCart?.maxTotal != null && input.maxTotal !== undefined
+        ? Math.min(existingCart.maxTotal, input.maxTotal)
+        : (input.maxTotal ?? existingCart?.maxTotal ?? null);
 
-  // Compute projected total before committing
-  let projectedTotal = dish.price * input.quantity;
-  if (existingCart && existingCart.restaurantId === dish.restaurantId) {
-    for (const item of existingCart.items) {
-      if (item.dishId !== dish.id) {
-        projectedTotal += item.dish.price * item.quantity;
+    // Compute projected total inside transaction before committing
+    let projectedTotal = dish.price * input.quantity;
+    if (existingCart && existingCart.restaurantId === dish.restaurantId) {
+      for (const item of existingCart.items) {
+        if (item.dishId !== dish.id) {
+          projectedTotal += item.dish.price * item.quantity;
+        }
       }
     }
-  }
 
-  if (effectiveMaxTotal !== null && projectedTotal > effectiveMaxTotal) {
-    throw new CommerceError(
-      "BUDGET_EXCEEDED",
-      `Adding ${input.quantity}x ${dish.name} brings the cart total to ₹${projectedTotal}, which exceeds your ₹${effectiveMaxTotal} limit.`,
-      { projectedTotal, maxTotal: effectiveMaxTotal },
-    );
-  }
+    if (effectiveMaxTotal !== null && projectedTotal > effectiveMaxTotal) {
+      throw new CommerceError(
+        "BUDGET_EXCEEDED",
+        `Adding ${input.quantity}x ${dish.name} brings the cart total to ₹${projectedTotal}, which exceeds your ₹${effectiveMaxTotal} limit.`,
+        { projectedTotal, maxTotal: effectiveMaxTotal },
+      );
+    }
 
-  await prisma.$transaction(async (tx) => {
     const cart = await tx.cart.upsert({
       where: { userId: user.id },
       update: {

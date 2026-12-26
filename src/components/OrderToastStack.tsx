@@ -102,7 +102,7 @@ export function OrderToastStack({
   onDismiss: (key: string) => void;
 }) {
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col-reverse gap-2.5">
+    <div className="pointer-events-none fixed bottom-20 right-4 z-50 flex flex-col-reverse gap-2.5 sm:bottom-4">
       <AnimatePresence>
         {toasts.map((u) => (
           <div key={u.key} className="pointer-events-auto">

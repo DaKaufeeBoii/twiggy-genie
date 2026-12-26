@@ -52,6 +52,7 @@ export async function GET(req: Request) {
   try {
     const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
+      signal: AbortSignal.timeout(8000),
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -80,8 +81,14 @@ export async function GET(req: Request) {
     };
 
     const [userRes, emailsRes] = await Promise.all([
-      fetch("https://api.github.com/user", { headers: ghHeaders }),
-      fetch("https://api.github.com/user/emails", { headers: ghHeaders }),
+      fetch("https://api.github.com/user", {
+        signal: AbortSignal.timeout(8000),
+        headers: ghHeaders,
+      }),
+      fetch("https://api.github.com/user/emails", {
+        signal: AbortSignal.timeout(8000),
+        headers: ghHeaders,
+      }),
     ]);
 
     if (!userRes.ok) {
@@ -94,8 +101,8 @@ export async function GET(req: Request) {
       login?: string;
     };
 
-    let primaryEmail = ghUser.email?.trim().toLowerCase() ?? null;
-    if (!primaryEmail && emailsRes.ok) {
+    let primaryEmail: string | null = null;
+    if (emailsRes.ok) {
       const emails = (await emailsRes.json()) as Array<{
         email: string;
         primary: boolean;

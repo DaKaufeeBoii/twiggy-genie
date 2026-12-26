@@ -35,7 +35,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Rate limit exceeded for chat" }, { status: 429 });
   }
 
-  const body = (await req.json()) as { messages?: UIMessage[] };
+  let body: { messages?: UIMessage[] };
+  try {
+    body = (await req.json()) as { messages?: UIMessage[] };
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
   const messages = body.messages ?? [];
   const lastUserText = extractLatestUserText(messages);
 

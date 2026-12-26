@@ -50,10 +50,16 @@ export function DiscoverView({
   const [restaurants, setRestaurants] = useState<DiscoverRestaurant[]>([]);
   const [cuisines, setCuisines] = useState<string[]>([]);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedCuisine, setSelectedCuisine] = useState("all");
   const [openOnly, setOpenOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [heroIdx, setHeroIdx] = useState(0);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(id);
+  }, [query]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -65,7 +71,7 @@ export function DiscoverView({
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
+    if (debouncedQuery) params.set("q", debouncedQuery);
     if (selectedCuisine !== "all") params.set("cuisine", selectedCuisine);
     if (openOnly) params.set("openOnly", "true");
 
@@ -84,7 +90,7 @@ export function DiscoverView({
       .finally(() => setLoading(false));
 
     return () => controller.abort();
-  }, [query, selectedCuisine, openOnly, user.city, user.diet, user.allergens]);
+  }, [debouncedQuery, selectedCuisine, openOnly, user.city, user.diet]);
 
   const activeHero = HERO_DISH_IMAGES[heroIdx];
 

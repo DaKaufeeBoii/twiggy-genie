@@ -173,6 +173,8 @@ model OrderItem {
   dishName     String
   quantity     Int
   priceAtOrder Int
+
+  @@index([orderId])
 }
 
 model RateLimit {

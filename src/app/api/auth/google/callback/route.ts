@@ -52,6 +52,7 @@ export async function GET(req: Request) {
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      signal: AbortSignal.timeout(8000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         code,
@@ -72,6 +73,7 @@ export async function GET(req: Request) {
     }
 
     const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      signal: AbortSignal.timeout(8000),
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
 
@@ -85,7 +87,7 @@ export async function GET(req: Request) {
       name?: string;
     };
 
-    if (!profile.email || profile.email_verified === false) {
+    if (!profile.email || profile.email_verified !== true) {
       return redirectWithError(origin, "google_email_unverified");
     }
 

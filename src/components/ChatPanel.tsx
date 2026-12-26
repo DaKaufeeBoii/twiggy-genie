@@ -49,14 +49,6 @@ const WELCOME_CARDS = [
   },
 ];
 
-const QUICK_CHIPS = [
-  { label: "Make it two", text: "Make it two" },
-  { label: "/preview", text: "Preview my order" },
-  { label: "/cart", text: "Show my cart" },
-  { label: "/track", text: "Track my latest order" },
-  { label: "Yes", text: "Yes" },
-];
-
 export interface OrderStatusBanner {
   key: string;
   orderId: string;
@@ -90,6 +82,7 @@ export function ChatPanel({
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [voiceOut, setVoiceOut] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const voiceOutRef = useRef(false);
@@ -99,10 +92,42 @@ export function ChatPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
-  const transcriptRef = useRef("");
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
   const holdingRef = useRef(false);
   const holdStartRef = useRef(0);
+  const speakingTimerRef = useRef<number | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+    const loadVoices = () => {
+      if (synth) voicesRef.current = synth.getVoices();
+    };
+    loadVoices();
+    if (synth) {
+      synth.addEventListener?.("voiceschanged", loadVoices);
+    }
+    return () => {
+      holdingRef.current = false;
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      if (speakingTimerRef.current) window.clearTimeout(speakingTimerRef.current);
+      if (synth) {
+        synth.removeEventListener?.("voiceschanged", loadVoices);
+        synth.cancel();
+      }
+    };
+  }, []);
 
   const cleanTextForSpeech = (raw: string): string =>
     raw
@@ -113,6 +138,10 @@ export function ChatPanel({
       .trim();
 
   const stopSpeaking = () => {
+    if (speakingTimerRef.current) {
+      window.clearTimeout(speakingTimerRef.current);
+      speakingTimerRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -123,19 +152,28 @@ export function ChatPanel({
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const cleaned = cleanTextForSpeech(rawText);
     if (!cleaned) return;
-    window.speechSynthesis.cancel();
+    stopSpeaking();
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = "en-IN";
     utterance.rate = 1.03;
-    const voices = window.speechSynthesis.getVoices();
+    const voices = voicesRef.current.length > 0 ? voicesRef.current : window.speechSynthesis.getVoices();
     const preferred =
       voices.find((v) => v.lang.toLowerCase() === "en-in" && /google|microsoft|natural/i.test(v.name)) ||
       voices.find((v) => v.lang.toLowerCase() === "en-in") ||
       voices.find((v) => v.lang.toLowerCase().startsWith("en-gb"));
     if (preferred) utterance.voice = preferred;
+    const clearSpeak = () => {
+      if (speakingTimerRef.current) {
+        window.clearTimeout(speakingTimerRef.current);
+        speakingTimerRef.current = null;
+      }
+      setIsSpeaking(false);
+    };
     utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    utterance.onend = clearSpeak;
+    utterance.onerror = clearSpeak;
+    // Safety fallback in case Chromium drops onend on long utterances
+    speakingTimerRef.current = window.setTimeout(clearSpeak, Math.min(45_000, Math.max(8_000, cleaned.length * 90)));
     window.speechSynthesis.speak(utterance);
   };
 
@@ -157,8 +195,24 @@ export function ChatPanel({
     },
   });
 
-  const startHoldToSpeak = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (isBusy || holdingRef.current) return;
+  const stopHoldToSpeak = () => {
+    holdingRef.current = false;
+    window.removeEventListener("pointerup", stopHoldToSpeak);
+    window.removeEventListener("pointercancel", stopHoldToSpeak);
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+      } catch {
+        setListening(false);
+      }
+    } else {
+      setListening(false);
+    }
+  };
+
+  const startHoldToSpeak = async (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isBusy || transcribing || holdingRef.current) return;
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -168,96 +222,104 @@ export function ChatPanel({
     setVoiceError(null);
     stopSpeaking();
 
-    type SpeechRecInstance = {
-      lang: string;
-      interimResults: boolean;
-      continuous: boolean;
-      maxAlternatives: number;
-      onresult: (e: {
-        results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
-      }) => void;
-      onerror: (e: { error: string }) => void;
-      onend: () => void;
-      start: () => void;
-      stop: () => void;
-    };
-    const w = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecInstance;
-      webkitSpeechRecognition?: new () => SpeechRecInstance;
-    };
-    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setVoiceError(
-        "Voice input is not supported in this browser. Please use Chrome or Edge over HTTPS/localhost.",
-      );
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setVoiceError("Microphone recording is not supported in this browser.");
       return;
     }
 
+    holdingRef.current = true;
+    holdStartRef.current = Date.now();
+    window.addEventListener("pointerup", stopHoldToSpeak, { once: true });
+    window.addEventListener("pointercancel", stopHoldToSpeak, { once: true });
+
     try {
-      const rec = new SpeechRec();
-      recognitionRef.current = rec;
-      transcriptRef.current = "";
-      holdingRef.current = true;
-      holdStartRef.current = Date.now();
-      rec.lang = "en-IN";
-      rec.interimResults = true;
-      rec.continuous = true;
-      rec.maxAlternatives = 1;
-      setListening(true);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!holdingRef.current) {
+        // User released button while permission prompt was resolving
+        stream.getTracks().forEach((t) => t.stop());
+        setListening(false);
+        return;
+      }
 
-      rec.onresult = (evt) => {
-        let combined = "";
-        for (let i = 0; i < evt.results.length; i++) {
-          combined += evt.results[i][0].transcript + " ";
-        }
-        const transcript = combined.trim();
-        if (transcript) {
-          transcriptRef.current = transcript;
-          setInput(transcript);
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const preferredTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (evt) => {
+        if (evt.data && evt.data.size > 0) {
+          audioChunksRef.current.push(evt.data);
         }
       };
 
-      rec.onerror = (evt) => {
-        holdingRef.current = false;
+      recorder.onstop = async () => {
         setListening(false);
-        if (evt.error === "aborted") return;
-        const msg =
-          evt.error === "not-allowed"
-            ? "Microphone permission denied. Allow mic access in browser settings."
-            : evt.error === "no-speech"
-              ? "No speech detected. Hold the mic button while speaking."
-              : `Voice error: ${evt.error}`;
-        setVoiceError(msg);
-      };
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
 
-      rec.onend = () => {
-        setListening(false);
-        recognitionRef.current = null;
-        const finalText = transcriptRef.current.trim();
-        transcriptRef.current = "";
-        if (finalText) {
-          setInput("");
-          sendMessage({ text: finalText });
-        } else if (Date.now() - holdStartRef.current < 350) {
+        const durationMs = Date.now() - holdStartRef.current;
+        const blobType = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type: blobType });
+        audioChunksRef.current = [];
+
+        if (durationMs < 300 || blob.size < 250) {
           setVoiceError("Hold the mic button while speaking, then release to send.");
+          return;
+        }
+
+        setTranscribing(true);
+        try {
+          const ext = blobType.includes("mp4") ? "mp4" : blobType.includes("ogg") ? "ogg" : "webm";
+          const fd = new FormData();
+          fd.append("audio", blob, `voice.${ext}`);
+          const res = await fetch("/api/transcribe", { method: "POST", body: fd });
+          const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+          if (!res.ok) {
+            setVoiceError(data.error || "Could not transcribe voice. Please try again.");
+            return;
+          }
+          const transcript = (data.text ?? "").trim();
+          if (!transcript) {
+            setVoiceError("No speech detected. Hold the mic and speak clearly.");
+            return;
+          }
+          setInput("");
+          sendMessage({ text: transcript });
+        } catch {
+          setVoiceError("Network error while transcribing audio.");
+        } finally {
+          setTranscribing(false);
         }
       };
 
-      rec.start();
-    } catch {
+      setListening(true);
+      recorder.start(150);
+    } catch (err) {
       holdingRef.current = false;
       setListening(false);
-      setVoiceError("Could not start microphone. Please try again.");
-    }
-  };
-
-  const stopHoldToSpeak = () => {
-    if (!holdingRef.current) return;
-    holdingRef.current = false;
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      setListening(false);
+      window.removeEventListener("pointerup", stopHoldToSpeak);
+      window.removeEventListener("pointercancel", stopHoldToSpeak);
+      const name = err instanceof DOMException ? err.name : "";
+      setVoiceError(
+        name === "NotAllowedError" || name === "PermissionDeniedError"
+          ? "Microphone permission denied. Allow mic access in browser settings."
+          : name === "NotFoundError"
+            ? "No microphone detected on this device."
+            : "Could not start microphone. Please check permissions.",
+      );
     }
   };
 
@@ -405,23 +467,6 @@ export function ChatPanel({
                     {card.title}
                   </div>
                   <div className="mt-0.5 text-xs text-[#6B7280]">{card.subtitle}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.length === 0 && false && (
-          <div className="hidden">
-            <div>
-              {([] as string[]).map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => sendMessage({ text: q })}
-                  className="rounded-full border border-[#E7E4DC] bg-white px-3.5 py-2 text-xs font-medium text-[#141413] shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:border-[#FF5A1F]/50 hover:bg-[#FFF1EB]"
-                >
-                  {q}
                 </button>
               ))}
             </div>
@@ -585,17 +630,6 @@ export function ChatPanel({
             {error.message || "Something went wrong. Check your GEMINI_API_KEY."}
           </div>
         )}
-        {voiceError && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-            {voiceError}
-          </div>
-        )}
-        {listening && (
-          <div className="flex items-center gap-2 rounded-xl border border-[#FF5A1F]/30 bg-[#FFF1EB] p-2.5 text-xs font-medium text-[#E54912]">
-            <span className="h-2 w-2 animate-ping rounded-full bg-[#FF5A1F]" />
-            <span>Listening… release the mic button to send.</span>
-          </div>
-        )}
       </div>
 
       {/* Scroll to bottom FAB */}
@@ -612,6 +646,43 @@ export function ChatPanel({
 
       {/* Prompt Bar Composer */}
       <div className="border-t border-[#E7E4DC] bg-[#FAF8F4]/70 p-3">
+        {statusUpdates.length > 0 && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#174C3A]/20 bg-[#EBF5EE] px-3 py-2 text-xs text-[#174C3A]">
+            <span className="truncate font-medium">
+              {statusUpdates[statusUpdates.length - 1].restaurantName}:{" "}
+              <strong className="uppercase">
+                {statusUpdates[statusUpdates.length - 1].status.replace(/_/g, " ")}
+              </strong>{" "}
+              · ~{statusUpdates[statusUpdates.length - 1].etaMin}m
+            </span>
+            {onOpenCartTab && (
+              <button
+                type="button"
+                onClick={onOpenCartTab}
+                className="shrink-0 rounded-full bg-[#174C3A] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#123D2E]"
+              >
+                Track
+              </button>
+            )}
+          </div>
+        )}
+        {voiceError && (
+          <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {voiceError}
+          </div>
+        )}
+        {listening && (
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#FF5A1F]/30 bg-[#FFF1EB] px-3 py-2 text-xs font-medium text-[#E54912]">
+            <span className="h-2 w-2 animate-ping rounded-full bg-[#FF5A1F]" />
+            <span>Recording… release the mic button to send.</span>
+          </div>
+        )}
+        {transcribing && (
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#E7E4DC] bg-white px-3 py-2 text-xs font-medium text-[#5C5852]">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF5A1F]" />
+            <span>Transcribing your voice order…</span>
+          </div>
+        )}
         {(() => {
           const contextualChips: Array<{ label: string; text: string }> = [];
           if (messages.length > 0 && cartSingleItem) {
@@ -673,8 +744,8 @@ export function ChatPanel({
             onPointerUp={stopHoldToSpeak}
             onPointerCancel={stopHoldToSpeak}
             onContextMenu={(e) => e.preventDefault()}
-            disabled={isBusy}
-            title="Hold to speak (en-IN)"
+            disabled={isBusy || transcribing}
+            title="Hold to speak"
             className={`inline-flex h-9 w-9 shrink-0 touch-none select-none items-center justify-center rounded-xl border transition-all ${
               listening
                 ? "scale-110 border-[#FF5A1F] bg-[#FFF1EB] text-[#E54912] ring-2 ring-[#FF5A1F]/30"

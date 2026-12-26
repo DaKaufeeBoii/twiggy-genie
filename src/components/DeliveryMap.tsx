@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Map as LeafletMap, LayerGroup } from "leaflet";
+import type { Map as LeafletMap, LayerGroup, LatLngBounds } from "leaflet";
 import { Navigation, MapPin } from "lucide-react";
 
 interface RouteApiPayload {
@@ -19,6 +19,7 @@ interface RouteApiPayload {
 
 export function DeliveryMap({
   orderId,
+  orderStatus,
   restaurantId,
   heightClass = "h-44",
   pickMode = false,
@@ -26,6 +27,7 @@ export function DeliveryMap({
   onPickLocation,
 }: {
   orderId?: string;
+  orderStatus?: string;
   restaurantId?: string;
   heightClass?: string;
   pickMode?: boolean;
@@ -35,11 +37,12 @@ export function DeliveryMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const layerRef = useRef<LayerGroup | null>(null);
+  const boundsRef = useRef<LatLngBounds | null>(null);
   const [route, setRoute] = useState<RouteApiPayload | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch OSRM route when displaying an order or restaurant cart
+  // Fetch OSRM route when displaying an order or restaurant cart (and when status advances)
   useEffect(() => {
     if (pickMode) return;
     if (!orderId && !restaurantId) return;
@@ -61,7 +64,7 @@ export function DeliveryMap({
     return () => {
       cancelled = true;
     };
-  }, [orderId, restaurantId, pickMode]);
+  }, [orderId, orderStatus, restaurantId, pickMode]);
 
   // Initialize Leaflet map client-side only
   useEffect(() => {
@@ -97,9 +100,13 @@ export function DeliveryMap({
       layerRef.current = L.layerGroup().addTo(mapInstance);
       mapRef.current = mapInstance;
 
-      // Ensure tiles render properly when container starts hidden in a tab
+      // Ensure tiles and bounds render properly when container becomes visible from hidden tab
       const resizeObserver = new ResizeObserver(() => {
-        mapInstance?.invalidateSize();
+        if (!mapInstance) return;
+        mapInstance.invalidateSize();
+        if (boundsRef.current) {
+          mapInstance.fitBounds(boundsRef.current, { padding: [34, 34], maxZoom: 15 });
+        }
       });
       if (containerRef.current) {
         resizeObserver.observe(containerRef.current);
@@ -199,7 +206,9 @@ export function DeliveryMap({
           .addTo(layer);
       }
 
-      map.fitBounds(poly.getBounds(), { padding: [34, 34], maxZoom: 15 });
+      const bounds = poly.getBounds();
+      boundsRef.current = bounds;
+      map.fitBounds(bounds, { padding: [34, 34], maxZoom: 15 });
     }
 
     void draw();

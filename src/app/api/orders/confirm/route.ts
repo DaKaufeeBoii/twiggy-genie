@@ -6,6 +6,7 @@ import { computeCartHash } from "@/lib/guardrails";
 
 const confirmSchema = z.object({
   confirmationId: z.string().uuid(),
+  confirmHighValue: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -66,7 +67,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
   const parsed = confirmSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid confirmation payload" }, { status: 400 });
@@ -89,6 +95,12 @@ export async function POST(req: Request) {
   if (!existing.userApproved) {
     data.userApproved = true;
   } else if (existing.requiresHighValue && !existing.highValueApproved) {
+    if (!parsed.data.confirmHighValue) {
+      return NextResponse.json(
+        { error: "High-value confirmation requires explicit approval" },
+        { status: 409 },
+      );
+    }
     data.highValueApproved = true;
   }
 

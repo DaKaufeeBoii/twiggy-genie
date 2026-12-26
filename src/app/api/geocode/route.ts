@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
-import { resolveUserFromRequest } from "@/lib/auth";
+import { checkRateLimit, resolveUserFromRequest } from "@/lib/auth";
 
 export async function GET(req: Request) {
   const user = await resolveUserFromRequest(req);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!(await checkRateLimit(`geocode:${user.id}`, 12, 60_000))) {
+    return NextResponse.json({ error: "Rate limit exceeded for geocoding" }, { status: 429 });
   }
 
   const { searchParams } = new URL(req.url);
@@ -20,23 +24,28 @@ export async function GET(req: Request) {
   url.searchParams.set("format", "json");
   url.searchParams.set("limit", "1");
 
-  const res = await fetch(url.toString(), {
-    headers: {
-      "User-Agent": "TwiggyGenie/1.0 (https://twiggy-genie-olive-nine.vercel.app)",
-    },
-  });
-  if (!res.ok) {
-    return NextResponse.json({ error: "Geocoding service unavailable" }, { status: 502 });
-  }
+  try {
+    const res = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        "User-Agent": "TwiggyGenie/1.0 (https://twiggy-genie-olive-nine.vercel.app)",
+      },
+    });
+    if (!res.ok) {
+      return NextResponse.json({ error: "Geocoding service unavailable" }, { status: 502 });
+    }
 
-  const data = (await res.json()) as Array<{ lat: string; lon: string; display_name: string }>;
-  if (!data.length) {
-    return NextResponse.json({ error: "Address not found in India" }, { status: 404 });
-  }
+    const data = (await res.json()) as Array<{ lat: string; lon: string; display_name: string }>;
+    if (!data.length) {
+      return NextResponse.json({ error: "Address not found in India" }, { status: 404 });
+    }
 
-  return NextResponse.json({
-    lat: Number(data[0].lat),
-    lng: Number(data[0].lon),
-    displayName: data[0].display_name,
-  });
+    return NextResponse.json({
+      lat: Number(data[0].lat),
+      lng: Number(data[0].lon),
+      displayName: data[0].display_name,
+    });
+  } catch {
+    return NextResponse.json({ error: "Geocoding request timed out" }, { status: 504 });
+  }
 }
