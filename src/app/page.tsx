@@ -11,11 +11,13 @@ import {
 } from "@/components/CartPanel";
 import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { DiscoverView } from "@/components/DiscoverView";
+import { FloatingCartDock } from "@/components/FloatingCartDock";
 import { McpConnectModal } from "@/components/McpConnectModal";
 import { OrderToastStack } from "@/components/OrderToastStack";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
 import { SplashScreen } from "@/components/SplashScreen";
 import { TwiggyLogo } from "@/components/TwiggyLogo";
+import { ClickSpark } from "@/components/ui/ClickSpark";
 import { PillNav } from "@/components/ui/PillNav";
 
 type AppView = "discover" | "chat" | "cart";
@@ -152,7 +154,8 @@ export default function HomePage() {
   );
 
   return (
-    <div className="flex h-screen flex-col bg-[#FAF8F4]">
+    <ClickSpark>
+      <div className="flex h-screen flex-col bg-[#FAF8F4]">
       {/* Sticky Glass Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#E8E1D8] bg-white/90 px-4 py-2.5 backdrop-blur-md sm:px-6">
         <button
@@ -246,6 +249,7 @@ export default function HomePage() {
             hasActiveConfirmation={Boolean(activeConfirmation)}
             requiresHighValueConfirmation={Boolean(cart?.requiresHighValueConfirmation)}
             hasActiveOrder={hasActiveOrder}
+            voiceSummaryMode={user.voiceSummaryMode ?? true}
           />
         </div>
 
@@ -279,7 +283,15 @@ export default function HomePage() {
         />
       )}
       {showMcp && <McpConnectModal onClose={() => setShowMcp(false)} />}
+      <FloatingCartDock
+        itemCount={cartItemCount}
+        totalAmount={cart?.totalAmount ?? 0}
+        restaurantName={cart?.restaurant?.name}
+        visible={activeView === "discover"}
+        onOpenCart={() => setActiveView("cart")}
+      />
       <OrderToastStack toasts={statusUpdates} onDismiss={handleDismissToast} />
-    </div>
+      </div>
+    </ClickSpark>
   );
 }

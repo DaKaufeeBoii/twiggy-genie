@@ -1,5 +1,6 @@
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { checkRateLimit, resolveUserFromRequest } from "@/lib/auth";
 import {
   buildGenieSystemPrompt,
@@ -8,6 +9,7 @@ import {
   getUserOrderMemorySummary,
   recordUserApprovalFromText,
 } from "@/lib/agent";
+import { prisma } from "@/lib/db";
 
 export const maxDuration = 60;
 
@@ -35,14 +37,48 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Rate limit exceeded for chat" }, { status: 429 });
   }
 
-  let body: { messages?: UIMessage[] };
+  let body: { messages?: UIMessage[]; chatId?: string };
   try {
-    body = (await req.json()) as { messages?: UIMessage[] };
+    body = (await req.json()) as { messages?: UIMessage[]; chatId?: string };
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
+
   const messages = body.messages ?? [];
   const lastUserText = extractLatestUserText(messages);
+
+  // Verify or create chat session when chatId is supplied
+  let verifiedChatId: string | null = null;
+  if (body.chatId) {
+    const existingSession = await prisma.chatSession.findFirst({
+      where: { id: body.chatId, userId: user.id },
+      select: { id: true, title: true },
+    });
+    if (existingSession) {
+      verifiedChatId = existingSession.id;
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg?.role === "user") {
+        await prisma.chatMessage.create({
+          data: {
+            sessionId: existingSession.id,
+            role: "user",
+            parts: lastMsg.parts as unknown as Prisma.InputJsonValue,
+          },
+        });
+        if (existingSession.title === "New chat" && lastUserText) {
+          await prisma.chatSession.update({
+            where: { id: existingSession.id },
+            data: { title: lastUserText.slice(0, 60) },
+          });
+        } else {
+          await prisma.chatSession.update({
+            where: { id: existingSession.id },
+            data: { updatedAt: new Date() },
+          });
+        }
+      }
+    }
+  }
 
   // Server-side approval tracking from actual user reply
   await recordUserApprovalFromText(user.id, lastUserText);
@@ -56,5 +92,27 @@ export async function POST(req: Request) {
     stopWhen: stepCountIs(10),
   });
 
-  return result.toUIMessageStreamResponse();
+  return result.toUIMessageStreamResponse({
+    originalMessages: messages,
+    onFinish: async ({ responseMessage }) => {
+      if (!verifiedChatId || !responseMessage) return;
+      try {
+        await prisma.$transaction([
+          prisma.chatMessage.create({
+            data: {
+              sessionId: verifiedChatId,
+              role: responseMessage.role,
+              parts: responseMessage.parts as unknown as Prisma.InputJsonValue,
+            },
+          }),
+          prisma.chatSession.update({
+            where: { id: verifiedChatId },
+            data: { updatedAt: new Date() },
+          }),
+        ]);
+      } catch (err) {
+        console.error("Failed to persist chat reply:", err);
+      }
+    },
+  });
 }

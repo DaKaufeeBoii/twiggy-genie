@@ -40,15 +40,17 @@ model User {
   lng           Float?
   diet          DietType            @default(veg)
   allergens     String[]            @default([])
-  defaultBudget Int                 @default(500)
-  isEvalUser    Boolean             @default(false)
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  tokens        Token[]
-  cart          Cart?
-  confirmations OrderConfirmation[]
-  orders        Order[]
-  groupSessions GroupCartSession[]
+  defaultBudget    Int                 @default(500)
+  voiceSummaryMode Boolean             @default(true)
+  isEvalUser       Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  tokens           Token[]
+  cart             Cart?
+  confirmations    OrderConfirmation[]
+  orders           Order[]
+  groupSessions    GroupCartSession[]
+  chatSessions     ChatSession[]
 }
 
 model Token {
@@ -192,4 +194,27 @@ model GroupCartSession {
   createdAt DateTime @default(now())
 
   @@index([ownerId])
+}
+
+model ChatSession {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String        @default("New chat")
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String
+  parts     Json
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
 }

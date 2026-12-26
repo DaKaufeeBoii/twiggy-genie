@@ -270,6 +270,37 @@ export function CartPanel({
     }
   };
 
+  const handleReorder = async (orderId: string) => {
+    setCartError(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/reorder`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCartError(data.error || "Could not reorder items.");
+        return;
+      }
+      setConfirmation(null);
+      onRefresh();
+    } catch {
+      setCartError("Network error while reordering.");
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    setCartError(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setCartError(err.error || "Could not delete order.");
+        return;
+      }
+      onRefresh();
+    } catch {
+      setCartError("Network error while deleting order.");
+    }
+  };
+
   const itemCount = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
 
   return (
@@ -618,19 +649,44 @@ export function CartPanel({
             )}
           </button>
           {showPastOrders && (
-            <ul className="mt-2 space-y-1.5 text-[11px]">
+            <ul className="mt-2 space-y-2 text-[11px]">
               {pastOrders.map((o) => (
                 <li
                   key={o.orderId}
-                  className="flex items-center justify-between rounded-lg border border-[#E7E4DC] bg-[#FAF8F4] px-2.5 py-1.5"
+                  className="space-y-1.5 rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] p-2.5"
                 >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-[#141413]">{o.restaurant.name}</div>
-                    <div className="text-[10px] text-[#8A847A]">{o.status}</div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-[#141413]">
+                        {o.restaurant.name}
+                      </div>
+                      <div className="text-[10px] text-[#8A847A]">
+                        {o.status} · {o.items.map((i) => `${i.quantity}x ${i.name}`).join(", ")}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono font-semibold text-[#141413] tabular-nums">
+                      ₹{o.totalAmount}
+                    </span>
                   </div>
-                  <span className="font-mono font-semibold text-[#141413] tabular-nums">
-                    ₹{o.totalAmount}
-                  </span>
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleReorder(o.orderId)}
+                      className="rounded-full border border-[#174C3A]/30 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#174C3A] transition-colors hover:bg-[#EBF5EE]"
+                    >
+                      Reorder
+                    </button>
+                    {(o.status === "DELIVERED" || o.status === "CANCELLED") && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteOrder(o.orderId)}
+                        title="Remove from history"
+                        className="rounded-full p-1 text-[#8A847A] hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

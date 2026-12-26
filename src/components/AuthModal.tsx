@@ -30,6 +30,7 @@ export interface UserProfile {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   defaultBudget: number;
+  voiceSummaryMode?: boolean;
 }
 
 export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserProfile) => void }) {

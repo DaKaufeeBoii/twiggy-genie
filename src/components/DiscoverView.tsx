@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import {
   Clock,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import type { UserProfile } from "@/components/AuthModal";
 import { HERO_DISH_IMAGES } from "@/lib/food-images";
+import { Magnet } from "./ui/Magnet";
 
 interface DiscoverRestaurant {
   id: string;
@@ -122,26 +124,30 @@ export function DiscoverView({
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => onAskGenie()}
-                className="inline-flex items-center gap-2 rounded-full bg-[#174C3A] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#123D2E] hover:shadow"
-              >
-                <Sparkles className="h-4 w-4 text-[#FF8C5A]" />
-                Ask Genie
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onAskGenie(
-                    `Surprise me with a delicious ${DIET_LABELS[user.diet].toLowerCase()} meal under ₹${Math.min(user.defaultBudget, 350)} that arrives fast`,
-                  )
-                }
-                className="inline-flex items-center gap-2 rounded-full border border-[#E6DFD3] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F2937] shadow-sm transition-colors hover:border-[#FF5A1F]/40 hover:bg-[#FFF1EB] hover:text-[#FF5A1F]"
-              >
-                <Shuffle className="h-4 w-4" />
-                Surprise me
-              </button>
+              <Magnet maxOffset={4}>
+                <button
+                  type="button"
+                  onClick={() => onAskGenie()}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#174C3A] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#123D2E] hover:shadow"
+                >
+                  <Sparkles className="h-4 w-4 text-[#FF8C5A]" />
+                  Ask Genie
+                </button>
+              </Magnet>
+              <Magnet maxOffset={4}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAskGenie(
+                      `Surprise me with a delicious ${DIET_LABELS[user.diet].toLowerCase()} meal under ₹${Math.min(user.defaultBudget, 350)} that arrives fast`,
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-full border border-[#E6DFD3] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F2937] shadow-sm transition-colors hover:border-[#FF5A1F]/40 hover:bg-[#FFF1EB] hover:text-[#FF5A1F]"
+                >
+                  <Shuffle className="h-4 w-4" />
+                  Surprise me
+                </button>
+              </Magnet>
             </div>
           </div>
 
@@ -230,8 +236,14 @@ export function DiscoverView({
           </div>
         </div>
 
-        {/* Scrollable Cuisine Pills */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        {/* Scrollable Gliding Cuisine Pills */}
+        <div
+          className="flex gap-2 overflow-x-auto pb-1 pr-4"
+          style={{
+            maskImage: "linear-gradient(to right, black 92%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to right, black 92%, transparent 100%)",
+          }}
+        >
           {["all", ...cuisines].map((c) => {
             const active = selectedCuisine === c;
             return (
@@ -239,13 +251,20 @@ export function DiscoverView({
                 key={c}
                 type="button"
                 onClick={() => setSelectedCuisine(c)}
-                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`relative shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "border-[#141413] bg-[#141413] text-white"
+                    ? "border-[#141413] text-white"
                     : "border-[#E6DFD3] bg-white text-[#4B5563] hover:border-[#C4BEB0] hover:text-[#141413]"
                 }`}
               >
-                {c === "all" ? "All cuisines" : c}
+                {active && (
+                  <motion.span
+                    layoutId="discover-cuisine-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-[#141413]"
+                  />
+                )}
+                <span className="relative z-10">{c === "all" ? "All cuisines" : c}</span>
               </button>
             );
           })}

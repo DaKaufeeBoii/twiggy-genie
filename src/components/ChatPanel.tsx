@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   Send,
   Sparkles,
@@ -13,6 +13,10 @@ import {
   Copy,
   Check,
   ArrowDown,
+  History,
+  Trash2,
+  MessageSquarePlus,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -68,6 +72,7 @@ export function ChatPanel({
   hasActiveConfirmation = false,
   requiresHighValueConfirmation = false,
   hasActiveOrder = false,
+  voiceSummaryMode = true,
 }: {
   onToolsComplete: () => void;
   externalMessage: string | null;
@@ -79,6 +84,7 @@ export function ChatPanel({
   hasActiveConfirmation?: boolean;
   requiresHighValueConfirmation?: boolean;
   hasActiveOrder?: boolean;
+  voiceSummaryMode?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
@@ -86,9 +92,18 @@ export function ChatPanel({
   const [voiceOut, setVoiceOut] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const voiceOutRef = useRef(false);
+  const voiceSummaryRef = useRef(voiceSummaryMode);
+  voiceSummaryRef.current = voiceSummaryMode;
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [chatHistory, setChatHistory] = useState<
+    Array<{ id: string; title: string; messageCount: number; updatedAt: string }>
+  >([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const chatIdRef = useRef<string | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
@@ -137,6 +152,20 @@ export function ChatPanel({
       .replace(/\s+/g, " ")
       .trim();
 
+  const summarizeForSpeech = (cleaned: string): string => {
+    if (!voiceSummaryRef.current || cleaned.length <= 140) return cleaned;
+    const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+    if (sentences.length === 0) return cleaned.slice(0, 170);
+    let summary = sentences[0];
+    if (summary.length < 90 && sentences[1]) {
+      summary = `${summary} ${sentences[1]}`;
+    }
+    if (summary.length > 190) {
+      summary = `${summary.slice(0, 185).trimEnd()}...`;
+    }
+    return summary;
+  };
+
   const stopSpeaking = () => {
     if (speakingTimerRef.current) {
       window.clearTimeout(speakingTimerRef.current);
@@ -148,12 +177,13 @@ export function ChatPanel({
     setIsSpeaking(false);
   };
 
-  const speakText = (rawText: string) => {
+  const speakText = (rawText: string, forceFull = false) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const cleaned = cleanTextForSpeech(rawText);
-    if (!cleaned) return;
+    const spoken = forceFull ? cleaned : summarizeForSpeech(cleaned);
+    if (!spoken) return;
     stopSpeaking();
-    const utterance = new SpeechSynthesisUtterance(cleaned);
+    const utterance = new SpeechSynthesisUtterance(spoken);
     utterance.lang = "en-IN";
     utterance.rate = 1.03;
     const voices = voicesRef.current.length > 0 ? voicesRef.current : window.speechSynthesis.getVoices();
@@ -173,14 +203,64 @@ export function ChatPanel({
     utterance.onend = clearSpeak;
     utterance.onerror = clearSpeak;
     // Safety fallback in case Chromium drops onend on long utterances
-    speakingTimerRef.current = window.setTimeout(clearSpeak, Math.min(45_000, Math.max(8_000, cleaned.length * 90)));
+    speakingTimerRef.current = window.setTimeout(clearSpeak, Math.min(45_000, Math.max(8_000, spoken.length * 90)));
     window.speechSynthesis.speak(utterance);
   };
 
-  const { messages, sendMessage, status, error, stop } = useChat({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
+  const fetchChatHistory = async () => {
+    setLoadingHistory(true);
+    try {
+      const res = await fetch("/api/chats");
+      if (res.ok) {
+        const data = (await res.json()) as {
+          chats?: Array<{ id: string; title: string; messageCount: number; updatedAt: string }>;
+        };
+        setChatHistory(data.chats ?? []);
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const ensureChatSession = async (firstText: string): Promise<string | null> => {
+    if (chatIdRef.current) return chatIdRef.current;
+    try {
+      const res = await fetch("/api/chats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: firstText.slice(0, 60) || "New chat" }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { chat?: { id: string } };
+        if (data.chat?.id) {
+          chatIdRef.current = data.chat.id;
+          setActiveChatId(data.chat.id);
+          return data.chat.id;
+        }
+      }
+    } catch {
+      // proceed statelessly if persistence fails
+    }
+    return null;
+  };
+
+  const { messages, setMessages, sendMessage, status, error, stop } = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      prepareSendMessagesRequest: ({ messages: outgoing, id, body }) => ({
+        body: {
+          ...body,
+          id,
+          messages: outgoing,
+          chatId: chatIdRef.current,
+        },
+      }),
+    }),
     onFinish: ({ message }) => {
       onToolsComplete();
+      void fetchChatHistory();
       if (voiceOutRef.current) {
         const text = message.parts
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
@@ -194,6 +274,57 @@ export function ChatPanel({
       }
     },
   });
+
+  useEffect(() => {
+    void fetchChatHistory();
+  }, []);
+
+  const sendUserPrompt = async (text: string) => {
+    await ensureChatSession(text);
+    sendMessage({ text });
+  };
+
+  const handleLoadChat = async (id: string) => {
+    try {
+      const res = await fetch(`/api/chats/${id}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        chat?: { id: string; messages: UIMessage[] };
+      };
+      if (data.chat) {
+        chatIdRef.current = data.chat.id;
+        setActiveChatId(data.chat.id);
+        setMessages(data.chat.messages ?? []);
+        setShowHistory(false);
+      }
+    } catch {
+      // ignore load failure
+    }
+  };
+
+  const handleDeleteChat = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/api/chats/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        setChatHistory((prev) => prev.filter((c) => c.id !== id));
+        if (activeChatId === id) {
+          chatIdRef.current = null;
+          setActiveChatId(null);
+          setMessages([]);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleStartFreshChat = () => {
+    chatIdRef.current = null;
+    setActiveChatId(null);
+    setMessages([]);
+    setShowHistory(false);
+  };
 
   const stopHoldToSpeak = () => {
     holdingRef.current = false;
@@ -297,7 +428,7 @@ export function ChatPanel({
             return;
           }
           setInput("");
-          sendMessage({ text: transcript });
+          void sendUserPrompt(transcript);
         } catch {
           setVoiceError("Network error while transcribing audio.");
         } finally {
@@ -327,10 +458,10 @@ export function ChatPanel({
 
   useEffect(() => {
     if (externalMessage && !isBusy) {
-      sendMessage({ text: externalMessage });
+      void sendUserPrompt(externalMessage);
       onClearExternalMessage();
     }
-  }, [externalMessage, isBusy, sendMessage, onClearExternalMessage]);
+  }, [externalMessage, isBusy]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -377,7 +508,7 @@ export function ChatPanel({
     const trimmed = input.trim();
     if (!trimmed || isBusy) return;
     setInput("");
-    sendMessage({ text: trimmed });
+    void sendUserPrompt(trimmed);
   };
 
   return (
@@ -395,7 +526,29 @@ export function ChatPanel({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showHistory;
+              setShowHistory(next);
+              if (next) void fetchChatHistory();
+            }}
+            title="Saved chat history"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              showHistory
+                ? "border-[#141413] bg-[#141413] text-white"
+                : "border-[#E7E4DC] bg-[#FAF8F4] text-[#5C5852] hover:bg-[#F4F1EA]"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">History</span>
+            {chatHistory.length > 0 && (
+              <span className="rounded-full bg-black/10 px-1.5 text-[10px] tabular-nums">
+                {chatHistory.length}
+              </span>
+            )}
+          </button>
           {isSpeaking && (
             <button
               type="button"
@@ -435,6 +588,79 @@ export function ChatPanel({
       </div>
 
       {/* Message Stream */}
+      {showHistory && (
+        <div className="absolute inset-y-0 right-0 top-[53px] z-20 flex w-72 flex-col border-l border-[#E7E4DC] bg-white/95 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between border-b border-[#E7E4DC] px-3.5 py-2.5">
+            <span className="font-display text-xs font-bold uppercase tracking-wider text-[#5C5852]">
+              Saved Chats
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleStartFreshChat}
+                className="inline-flex items-center gap-1 rounded-full bg-[#174C3A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#123D2E]"
+              >
+                <MessageSquarePlus className="h-3 w-3" /> New
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                aria-label="Close history"
+                className="rounded-lg p-1 text-[#8A847A] hover:bg-[#F4F1EA] hover:text-[#141413]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2.5">
+            {loadingHistory ? (
+              <p className="py-6 text-center text-xs text-[#8A847A]">Loading chats...</p>
+            ) : chatHistory.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#8A847A]">
+                No saved chats yet. Your conversations are saved automatically.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {chatHistory.map((c) => (
+                  <li key={c.id}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleLoadChat(c.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") void handleLoadChat(c.id);
+                      }}
+                      className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                        activeChatId === c.id
+                          ? "border-[#FF5A1F]/40 bg-[#FFF1EB]"
+                          : "border-[#E7E4DC] bg-[#FAF8F4]/70 hover:bg-[#F4F1EA]"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold text-[#141413]">
+                          {c.title}
+                        </div>
+                        <div className="text-[10px] text-[#8A847A] tabular-nums">
+                          {c.messageCount} msgs · {new Date(c.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteChat(c.id, e)}
+                        title="Delete chat"
+                        className="rounded-lg p-1 text-[#8A847A] opacity-70 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
       <div
         ref={scrollRef}
         onScroll={handleScroll}
@@ -460,7 +686,7 @@ export function ChatPanel({
                 <button
                   key={card.title}
                   type="button"
-                  onClick={() => sendMessage({ text: card.prompt })}
+                  onClick={() => void sendUserPrompt(card.prompt)}
                   className="group rounded-2xl border border-[#E7E4DC] bg-white p-3.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:-translate-y-0.5 hover:border-[#FF5A1F]/40 hover:bg-[#FFF9F6] hover:shadow-sm"
                 >
                   <div className="font-display text-sm font-bold text-[#141413] group-hover:text-[#E54912]">
@@ -705,7 +931,7 @@ export function ChatPanel({
                   key={chip.label}
                   type="button"
                   disabled={isBusy}
-                  onClick={() => sendMessage({ text: chip.text })}
+                  onClick={() => void sendUserPrompt(chip.text)}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                     chip.label.startsWith("/")
                       ? "border-[#E8E1D8] bg-white font-mono text-[#4B5563] hover:border-[#FF5A1F]/50 hover:text-[#FF5A1F]"

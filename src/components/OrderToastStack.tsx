@@ -39,6 +39,14 @@ function ToastItem({
       initial={{ opacity: 0, x: 48, scale: 0.96 }}
       animate={{ opacity: 1, x: 0, scale: 1 }}
       exit={{ opacity: 0, x: 48, scale: 0.96 }}
+      drag="x"
+      dragConstraints={{ left: 0, right: 120 }}
+      dragElastic={0.25}
+      onDragEnd={(_, info) => {
+        if (info.offset.x > 60 || info.velocity.x > 300) {
+          onDismiss(update.key);
+        }
+      }}
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}

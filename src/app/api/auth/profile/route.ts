@@ -13,6 +13,7 @@ const profilePatchSchema = z.object({
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
   allergens: z.array(z.string()).optional(),
   defaultBudget: z.number().int().positive().optional(),
+  voiceSummaryMode: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
     diet: user.diet,
     allergens: user.allergens,
     defaultBudget: user.defaultBudget,
+    voiceSummaryMode: user.voiceSummaryMode,
   });
 }
 
@@ -79,6 +81,9 @@ export async function PATCH(req: Request) {
     data.allergens = normalizeAllergenList(parsed.data.allergens);
   }
   if (parsed.data.defaultBudget !== undefined) data.defaultBudget = parsed.data.defaultBudget;
+  if (parsed.data.voiceSummaryMode !== undefined) {
+    data.voiceSummaryMode = parsed.data.voiceSummaryMode;
+  }
 
   const updated = await prisma.user.update({
     where: { id: user.id },
@@ -96,5 +101,6 @@ export async function PATCH(req: Request) {
     diet: updated.diet,
     allergens: updated.allergens,
     defaultBudget: updated.defaultBudget,
+    voiceSummaryMode: updated.voiceSummaryMode,
   });
 }

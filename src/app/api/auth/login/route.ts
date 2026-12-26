@@ -45,6 +45,7 @@ export async function POST(req: Request) {
         diet: user.diet,
         allergens: user.allergens,
         defaultBudget: user.defaultBudget,
+        voiceSummaryMode: user.voiceSummaryMode,
       },
     });
 

@@ -25,6 +25,7 @@ export function ProfileDrawer({
   const [diet, setDiet] = useState(user.diet);
   const [allergens, setAllergens] = useState<string[]>(user.allergens);
   const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
+  const [voiceSummaryMode, setVoiceSummaryMode] = useState(user.voiceSummaryMode ?? true);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [geoLoading, setGeoLoading] = useState(false);
@@ -110,6 +111,7 @@ export function ProfileDrawer({
           diet,
           allergens,
           defaultBudget,
+          voiceSummaryMode,
         }),
       });
       const data = await res.json();
@@ -272,6 +274,37 @@ export function ProfileDrawer({
               onChange={(e) => setDefaultBudget(Number(e.target.value))}
               className="mt-1 w-full rounded-xl border border-[#E7E4DC] bg-[#FAF8F4]/70 px-3 py-2 font-mono text-sm tabular-nums focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#5C5852]">Voice Reply Mode</label>
+            <p className="mt-0.5 text-[11px] text-[#8A847A]">
+              Choose whether Genie speaks a quick summary or the full reply.
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setVoiceSummaryMode(true)}
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                  voiceSummaryMode
+                    ? "border-[#174C3A] bg-[#EBF5EE] text-[#174C3A]"
+                    : "border-[#E7E4DC] bg-white text-[#5C5852] hover:bg-[#FAF8F4]"
+                }`}
+              >
+                Summary (Recommended)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceSummaryMode(false)}
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                  !voiceSummaryMode
+                    ? "border-[#174C3A] bg-[#EBF5EE] text-[#174C3A]"
+                    : "border-[#E7E4DC] bg-white text-[#5C5852] hover:bg-[#FAF8F4]"
+                }`}
+              >
+                Full reply
+              </button>
+            </div>
           </div>
 
           {feedback && (
