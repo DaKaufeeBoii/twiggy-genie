@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCityCoordinates, resolveUserFromRequest } from "@/lib/auth";
+import { checkRateLimit, getCityCoordinates, resolveUserFromRequest } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getBestRoute, getRiderProgress, interpolateAlongRoute } from "@/lib/routing";
 import { syncOrderStatus } from "@/lib/simulator";
@@ -8,6 +8,10 @@ export async function GET(req: Request) {
   const user = await resolveUserFromRequest(req);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!(await checkRateLimit(`route:${user.id}`, 40, 60_000))) {
+    return NextResponse.json({ error: "Rate limit exceeded for route lookup" }, { status: 429 });
   }
 
   const { searchParams } = new URL(req.url);
@@ -32,6 +36,9 @@ export async function GET(req: Request) {
     const found = await prisma.restaurant.findUnique({ where: { id: restaurantId } });
     if (!found) {
       return NextResponse.json({ error: "Restaurant not found" }, { status: 404 });
+    }
+    if (found.city.toLowerCase() !== user.city.toLowerCase()) {
+      return NextResponse.json({ error: "Restaurant is outside your city" }, { status: 403 });
     }
     restaurant = found;
   } else {

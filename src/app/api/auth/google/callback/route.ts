@@ -1,8 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { AUTH_COOKIE_NAME, hashPassword, issueToken } from "@/lib/auth";
+import {
+  AUTH_COOKIE_NAME,
+  OAUTH_PASSWORD_SENTINEL,
+  issueToken,
+} from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { OAUTH_STATE_COOKIE } from "../route";
+import { OAUTH_PKCE_COOKIE, OAUTH_STATE_COOKIE } from "../route";
 
 function getCookie(req: Request, name: string): string | null {
   const cookieHeader = req.headers.get("cookie");
@@ -22,9 +26,17 @@ function getRedirectUri(req: Request): string {
   return `${url.origin}/api/auth/google/callback`;
 }
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function redirectWithError(origin: string, code: string) {
   const res = NextResponse.redirect(`${origin}/?error=${encodeURIComponent(code)}`);
   res.cookies.set(OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
+  res.cookies.set(OAUTH_PKCE_COOKIE, "", { path: "/", maxAge: 0 });
   return res;
 }
 
@@ -35,11 +47,12 @@ export async function GET(req: Request) {
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
   const storedState = getCookie(req, OAUTH_STATE_COOKIE);
+  const codeVerifier = getCookie(req, OAUTH_PKCE_COOKIE);
 
   if (oauthError) {
     return redirectWithError(origin, "google_denied");
   }
-  if (!code || !state || !storedState || state !== storedState) {
+  if (!code || !state || !storedState || !codeVerifier || !timingSafeEqualStr(state, storedState)) {
     return redirectWithError(origin, "google_state_mismatch");
   }
 
@@ -59,6 +72,7 @@ export async function GET(req: Request) {
         client_id: clientId,
         client_secret: clientSecret,
         redirect_uri: getRedirectUri(req),
+        code_verifier: codeVerifier,
         grant_type: "authorization_code",
       }),
     });
@@ -95,18 +109,24 @@ export async function GET(req: Request) {
     const displayName = profile.name?.trim() || email.split("@")[0] || "Twiggy User";
 
     let user = await prisma.user.findUnique({ where: { email } });
+    if (user && user.authProvider === "email" && !user.emailVerified) {
+      // Prevent pre-hijacking of an unverified password account
+      return redirectWithError(origin, "oauth_email_conflict");
+    }
     if (!user) {
-      const randomPasswordHash = await hashPassword(crypto.randomBytes(24).toString("base64url"));
       user = await prisma.user.create({
         data: {
           email,
           name: displayName,
-          passwordHash: randomPasswordHash,
+          passwordHash: OAUTH_PASSWORD_SENTINEL,
           city: "Bengaluru",
-          address: "Indiranagar, Bengaluru",
+          address: "MG Road, Bengaluru",
           diet: "veg",
           allergens: [],
           defaultBudget: 500,
+          onboarded: false,
+          emailVerified: true,
+          authProvider: "google",
         },
       });
     }
@@ -114,6 +134,7 @@ export async function GET(req: Request) {
     const { token, expiresAt } = await issueToken(user.id, "google-oauth");
     const res = NextResponse.redirect(`${origin}/`);
     res.cookies.set(OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
+    res.cookies.set(OAUTH_PKCE_COOKIE, "", { path: "/", maxAge: 0 });
     res.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",

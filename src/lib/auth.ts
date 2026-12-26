@@ -22,11 +22,14 @@ export function generateOpaqueToken(): string {
   return `twg_${crypto.randomBytes(32).toString("base64url")}`;
 }
 
+export const OAUTH_PASSWORD_SENTINEL = "!oauth!";
+
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 10);
+  return bcrypt.hash(password, 12);
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  if (!hash || hash === OAUTH_PASSWORD_SENTINEL) return false;
   return bcrypt.compare(password, hash);
 }
 
@@ -124,7 +127,7 @@ export function getCityCoordinates(city: string): { lat: number; lng: number; ad
   throw new Error(`Unsupported city: ${city}`);
 }
 
-// Postgres-backed sliding-window rate limiter for serverless safety
+// Atomic Postgres-backed sliding-window rate limiter for serverless safety
 export async function checkRateLimit(
   key: string,
   maxRequests = 60,
@@ -132,26 +135,32 @@ export async function checkRateLimit(
 ): Promise<boolean> {
   const now = new Date();
   const cutoff = new Date(now.getTime() - windowMs);
-  const existing = await prisma.rateLimit.findUnique({ where: { key } });
 
-  if (!existing || existing.windowStart <= cutoff) {
-    await prisma.rateLimit.upsert({
-      where: { key },
-      update: { count: 1, windowStart: now },
-      create: { key, count: 1, windowStart: now },
-    });
-    return true;
+  const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+    INSERT INTO "RateLimit" ("key", "count", "windowStart")
+    VALUES (${key}, 1, ${now})
+    ON CONFLICT ("key") DO UPDATE
+      SET "count" = CASE
+        WHEN "RateLimit"."windowStart" <= ${cutoff} THEN 1
+        ELSE "RateLimit"."count" + 1
+      END,
+      "windowStart" = CASE
+        WHEN "RateLimit"."windowStart" <= ${cutoff} THEN ${now}
+        ELSE "RateLimit"."windowStart"
+      END
+    RETURNING "count"
+  `;
+
+  // Occasional lightweight pruning of stale rate-limit windows (~1% of calls)
+  if (Math.random() < 0.01) {
+    const staleCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    void prisma.rateLimit
+      .deleteMany({ where: { windowStart: { lt: staleCutoff } } })
+      .catch(() => {});
   }
 
-  if (existing.count >= maxRequests) {
-    return false;
-  }
-
-  await prisma.rateLimit.update({
-    where: { key },
-    data: { count: { increment: 1 } },
-  });
-  return true;
+  const currentCount = rows[0]?.count ?? 1;
+  return currentCount <= maxRequests;
 }
 
 export const COOKIE_SECURE = process.env.NODE_ENV === "production";

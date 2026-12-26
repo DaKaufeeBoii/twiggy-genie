@@ -529,6 +529,15 @@ export function ChatPanel({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={handleStartFreshChat}
+            title="Start a new chat"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E7E4DC] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-medium text-[#5C5852] transition-colors hover:bg-[#F4F1EA] hover:text-[#141413]"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">New chat</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               const next = !showHistory;
               setShowHistory(next);
@@ -806,7 +815,7 @@ export function ChatPanel({
                 ) : (
                   combinedText && (
                     <div className="chat-markdown leading-relaxed">
-                      <ReactMarkdown>{combinedText}</ReactMarkdown>
+                      <ReactMarkdown disallowedElements={["img"]}>{combinedText}</ReactMarkdown>
                     </div>
                   )
                 )}

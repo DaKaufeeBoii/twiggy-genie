@@ -1,8 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { AUTH_COOKIE_NAME, hashPassword, issueToken } from "@/lib/auth";
+import {
+  AUTH_COOKIE_NAME,
+  OAUTH_PASSWORD_SENTINEL,
+  issueToken,
+} from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { GITHUB_OAUTH_STATE_COOKIE } from "../route";
+import { GITHUB_OAUTH_PKCE_COOKIE, GITHUB_OAUTH_STATE_COOKIE } from "../route";
 
 function getCookie(req: Request, name: string): string | null {
   const cookieHeader = req.headers.get("cookie");
@@ -22,9 +26,17 @@ function getRedirectUri(req: Request): string {
   return `${url.origin}/api/auth/github/callback`;
 }
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function redirectWithError(origin: string, code: string) {
   const res = NextResponse.redirect(`${origin}/?error=${encodeURIComponent(code)}`);
   res.cookies.set(GITHUB_OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
+  res.cookies.set(GITHUB_OAUTH_PKCE_COOKIE, "", { path: "/", maxAge: 0 });
   return res;
 }
 
@@ -35,11 +47,12 @@ export async function GET(req: Request) {
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
   const storedState = getCookie(req, GITHUB_OAUTH_STATE_COOKIE);
+  const codeVerifier = getCookie(req, GITHUB_OAUTH_PKCE_COOKIE);
 
   if (oauthError) {
     return redirectWithError(origin, "github_denied");
   }
-  if (!code || !state || !storedState || state !== storedState) {
+  if (!code || !state || !storedState || !codeVerifier || !timingSafeEqualStr(state, storedState)) {
     return redirectWithError(origin, "github_state_mismatch");
   }
 
@@ -62,6 +75,7 @@ export async function GET(req: Request) {
         client_secret: clientSecret,
         code,
         redirect_uri: getRedirectUri(req),
+        code_verifier: codeVerifier,
       }),
     });
 
@@ -121,18 +135,23 @@ export async function GET(req: Request) {
       ghUser.name?.trim() || ghUser.login?.trim() || primaryEmail.split("@")[0] || "Twiggy User";
 
     let user = await prisma.user.findUnique({ where: { email: primaryEmail } });
+    if (user && user.authProvider === "email" && !user.emailVerified) {
+      return redirectWithError(origin, "oauth_email_conflict");
+    }
     if (!user) {
-      const randomPasswordHash = await hashPassword(crypto.randomBytes(24).toString("base64url"));
       user = await prisma.user.create({
         data: {
           email: primaryEmail,
           name: displayName,
-          passwordHash: randomPasswordHash,
+          passwordHash: OAUTH_PASSWORD_SENTINEL,
           city: "Bengaluru",
-          address: "Indiranagar, Bengaluru",
+          address: "MG Road, Bengaluru",
           diet: "veg",
           allergens: [],
           defaultBudget: 500,
+          onboarded: false,
+          emailVerified: true,
+          authProvider: "github",
         },
       });
     }
@@ -140,6 +159,7 @@ export async function GET(req: Request) {
     const { token, expiresAt } = await issueToken(user.id, "github-oauth");
     const res = NextResponse.redirect(`${origin}/`);
     res.cookies.set(GITHUB_OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
+    res.cookies.set(GITHUB_OAUTH_PKCE_COOKIE, "", { path: "/", maxAge: 0 });
     res.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",

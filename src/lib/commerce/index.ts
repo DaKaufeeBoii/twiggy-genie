@@ -300,6 +300,8 @@ export async function viewCart(user: User) {
       jainFriendly: i.dish.jainFriendly,
       spiceLevel: i.dish.spiceLevel,
       allergens: i.dish.allergens,
+      addedByUserId: i.addedByUserId,
+      addedByName: i.addedByName,
     })),
     totalAmount,
     etaMin: maxPrep + travelMin,
@@ -531,6 +533,7 @@ export async function previewOrder(user: User, input: { maxTotal?: number } = {}
     cart.restaurant.id,
     cart.items.map((i) => ({ dishId: i.dishId, quantity: i.quantity })),
     effectiveMaxTotal,
+    { totalAmount, city: user.city },
   );
   const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS);
 
@@ -646,10 +649,12 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
       }
     }
 
+    const totalAmount = cart.items.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
     const currentHash = computeCartHash(
       cart.restaurant.id,
       cart.items.map((i) => ({ dishId: i.dishId, quantity: i.quantity })),
       cart.maxTotal,
+      { totalAmount, city: user.city },
     );
     if (currentHash !== confirmation.cartHash) {
       throw new CommerceError(
@@ -658,10 +663,12 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
       );
     }
 
-    const totalAmount = cart.items.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
     if (cart.maxTotal !== null && totalAmount > cart.maxTotal) {
       throw new CommerceError("BUDGET_EXCEEDED", `Total ₹${totalAmount} exceeds ₹${cart.maxTotal}.`);
     }
+
+    const effectiveHighValue =
+      confirmation.requiresHighValue || totalAmount > HIGH_VALUE_THRESHOLD_INR;
 
     if (input.requireServerUserApproval) {
       // Genie: require server-stored user approval flags; ignore tool arguments
@@ -671,7 +678,7 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
           "Waiting for explicit user confirmation before placing the order.",
         );
       }
-      if (confirmation.requiresHighValue && !confirmation.highValueApproved) {
+      if (effectiveHighValue && !confirmation.highValueApproved) {
         throw new CommerceError(
           "HIGH_VALUE_APPROVAL_REQUIRED",
           `Order total ₹${totalAmount} exceeds ₹${HIGH_VALUE_THRESHOLD_INR} and requires a separate explicit high-value approval.`,
@@ -680,7 +687,7 @@ export async function placeOrder(user: User, input: PlaceOrderInput) {
       }
     } else {
       // External MCP: require explicit high_value_approved and budget_override arguments
-      if (confirmation.requiresHighValue && input.highValueApproved !== true) {
+      if (effectiveHighValue && input.highValueApproved !== true) {
         throw new CommerceError(
           "HIGH_VALUE_APPROVAL_REQUIRED",
           `Order total ₹${totalAmount} exceeds ₹${HIGH_VALUE_THRESHOLD_INR} and requires high_value_approved: true.`,

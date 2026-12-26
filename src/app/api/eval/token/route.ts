@@ -14,12 +14,34 @@ const evalTokenSchema = z.object({
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).default("veg"),
   allergens: z.array(z.string()).default([]),
   city: z.string().min(1).default("Bengaluru"),
-  budget: z.number().int().positive().default(500),
+  budget: z.number().int().positive().max(100000).default(500),
 });
 
+function timingSafeMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function POST(req: Request) {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ENABLE_EVAL_ENDPOINT !== "true"
+  ) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const configuredSecret = process.env.EVAL_SECRET?.trim();
+  const providedSecret = req.headers.get("x-eval-secret")?.trim() ?? "";
+  if (!configuredSecret || !timingSafeMatch(providedSecret, configuredSecret)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const clientIp =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "local";
   if (!(await checkRateLimit(`eval-token:${clientIp}`, 120, 60_000))) {
     return NextResponse.json(
       { error: "Rate limit exceeded for /api/eval/token" },
@@ -43,7 +65,9 @@ export async function POST(req: Request) {
       coords = getCityCoordinates(parsed.data.city);
     } catch {
       return NextResponse.json(
-        { error: `Unsupported city '${parsed.data.city}'. Supported: Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai.` },
+        {
+          error: `Unsupported city '${parsed.data.city}'. Supported: Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai.`,
+        },
         { status: 400 },
       );
     }
@@ -61,6 +85,7 @@ export async function POST(req: Request) {
         diet: parsed.data.diet,
         allergens: normalizeAllergenList(parsed.data.allergens),
         defaultBudget: parsed.data.budget,
+        onboarded: true,
         isEvalUser: true,
       },
     });

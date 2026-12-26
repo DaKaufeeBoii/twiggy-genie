@@ -43,8 +43,8 @@ async function runTool<T>(fn: () => Promise<T>): Promise<ToolResult<T>> {
         error: { code: err.code, message: err.message, details: err.details },
       };
     }
-    const message = err instanceof Error ? err.message : "Unexpected internal error";
-    return { ok: false, error: { code: "INTERNAL_ERROR", message } };
+    console.error("MCP tool execution error:", err);
+    return { ok: false, error: { code: "INTERNAL_ERROR", message: "Unexpected internal error" } };
   }
 }
 

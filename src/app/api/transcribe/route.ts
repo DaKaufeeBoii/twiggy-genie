@@ -30,11 +30,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Audio clip is too large (max 4MB)" }, { status: 413 });
     }
 
+    const rawType = (audio.type || "audio/webm").split(";")[0].trim().toLowerCase();
+    const allowedTypes = new Set([
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/x-m4a",
+    ]);
+    if (!allowedTypes.has(rawType)) {
+      return NextResponse.json({ error: "Unsupported audio format" }, { status: 415 });
+    }
     const buffer = new Uint8Array(await audio.arrayBuffer());
-    const mediaType = audio.type && audio.type.startsWith("audio/") ? audio.type : "audio/webm";
+    const mediaType = rawType;
 
     const result = await generateText({
       model: getGenieModel(),
+      maxOutputTokens: 256,
+      abortSignal: AbortSignal.timeout(20_000),
       messages: [
         {
           role: "user",

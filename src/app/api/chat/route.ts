@@ -84,10 +84,27 @@ export async function POST(req: Request) {
   await recordUserApprovalFromText(user.id, lastUserText);
   const memorySummary = await getUserOrderMemorySummary(user);
 
+  const dbMessages = verifiedChatId
+    ? await prisma.chatMessage.findMany({
+        where: { sessionId: verifiedChatId },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  // Use authoritative server-side message history when chatId is tracked
+  const authoritativeMessages: UIMessage[] =
+    dbMessages.length > 0
+      ? dbMessages.map((m) => ({
+          id: m.id,
+          role: m.role as UIMessage["role"],
+          parts: m.parts as UIMessage["parts"],
+        }))
+      : messages;
+
   const result = streamText({
     model: getGenieModel(),
+    maxOutputTokens: 1500,
     system: buildGenieSystemPrompt(user, memorySummary),
-    messages: await convertToModelMessages(messages),
+    messages: await convertToModelMessages(authoritativeMessages),
     tools: createGenieTools(user, true),
     stopWhen: stepCountIs(10),
   });

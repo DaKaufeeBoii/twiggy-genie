@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { extractBearerToken, resolveUserFromToken } from "@/lib/auth";
+import { checkRateLimit, extractBearerToken, resolveUserFromToken } from "@/lib/auth";
 import { createTwiggyMcpHandler } from "@/mcp/server";
 
 function isOriginAllowed(req: Request): boolean {
@@ -66,6 +66,10 @@ async function handleMcpRequest(req: Request): Promise<Response> {
         },
       },
     );
+  }
+
+  if (!(await checkRateLimit(`mcp:${user.id}`, 60, 60_000))) {
+    return NextResponse.json({ error: "Rate limit exceeded for MCP" }, { status: 429 });
   }
 
   const handler = createTwiggyMcpHandler(user);

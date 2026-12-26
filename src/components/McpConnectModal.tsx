@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Copy, Check, Terminal } from "lucide-react";
+import { X, Copy, Check, Terminal, KeyRound, Loader2 } from "lucide-react";
 
 const TOOLS = [
   "search_restaurants",
@@ -16,6 +16,10 @@ const TOOLS = [
 
 export function McpConnectModal({ onClose }: { onClose: () => void }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [personalToken, setPersonalToken] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+
   const endpoint =
     typeof window !== "undefined"
       ? `${window.location.origin}/mcp`
@@ -26,17 +30,13 @@ export function McpConnectModal({ onClose }: { onClose: () => void }) {
       mcpServers: {
         "twiggy-genie": {
           url: endpoint,
-          headers: { Authorization: "Bearer <YOUR_TOKEN>" },
+          headers: { Authorization: `Bearer ${personalToken ?? "<YOUR_MCP_TOKEN>"}` },
         },
       },
     },
     null,
     2,
   );
-
-  const tokenCurl = `curl -X POST ${endpoint.replace("/mcp", "/api/eval/token")} \\
-  -H "Content-Type: application/json" \\
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'`;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -53,6 +53,24 @@ export function McpConnectModal({ onClose }: { onClose: () => void }) {
     });
   };
 
+  const generateToken = async () => {
+    setGenerating(true);
+    setTokenError(null);
+    try {
+      const res = await fetch("/api/auth/mcp-token", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setTokenError(data.error || "Could not generate MCP token.");
+        return;
+      }
+      setPersonalToken(data.token);
+    } catch {
+      setTokenError("Network error while generating MCP token.");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2937]/40 p-4 backdrop-blur-[2px]"
@@ -63,28 +81,28 @@ export function McpConnectModal({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Connect an AI Assistant (MCP)"
+        aria-label="Connect via MCP"
         className="w-full max-w-lg rounded-2xl border border-[#E8E1D8] bg-white p-6 shadow-2xl space-y-4"
       >
-        <div className="flex items-start justify-between gap-2 border-b border-[#E8E1D8] pb-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-start justify-between border-b border-[#E8E1D8] pb-3">
+          <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#174C3A]/10 text-[#174C3A]">
               <Terminal className="h-4 w-4" />
             </span>
             <div>
-              <h3 className="font-display text-base font-bold text-[#1F2937]">
-                Connect an AI Assistant (MCP)
-              </h3>
-              <p className="text-[11px] text-[#6B7280]">
-                Remote Streamable HTTP • Bearer Auth • Per-user isolated
+              <h2 className="font-display text-base font-bold text-[#1F2937]">
+                Connect Any AI via Remote MCP
+              </h2>
+              <p className="text-xs text-[#6B7280]">
+                Use Claude Desktop, Cursor, or any MCP client with your personal Bearer token.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close MCP dialog"
-            className="rounded-lg p-1 text-[#6B7280] hover:bg-[#FAF7F2]"
+            aria-label="Close MCP modal"
+            className="rounded-lg p-1 text-[#6B7280] hover:bg-[#F4F0E8] hover:text-[#1F2937]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -92,46 +110,60 @@ export function McpConnectModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-3 text-xs">
           <div>
-            <div className="mb-1 flex items-center justify-between font-medium text-[#1F2937]">
-              <span>1. Get a Bearer token</span>
+            <div className="mb-1 flex items-center justify-between font-medium text-[#4B5563]">
+              <span>1. Personal 7-day MCP Bearer Token</span>
               <button
                 type="button"
-                onClick={() => copy("curl", tokenCurl)}
-                className="inline-flex items-center gap-1 text-[11px] text-[#FF5A1F] hover:underline"
+                onClick={generateToken}
+                disabled={generating}
+                className="inline-flex items-center gap-1 rounded-full bg-[#174C3A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#123D2E] disabled:opacity-50"
               >
-                {copiedKey === "curl" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copiedKey === "curl" ? "Copied" : "Copy"}
+                {generating ? <Loader2 className="h-3 w-3 animate-spin" /> : <KeyRound className="h-3 w-3" />}
+                {personalToken ? "Regenerate" : "Generate token"}
               </button>
             </div>
-            <pre className="overflow-x-auto rounded-xl border border-[#E8E1D8] bg-[#FAF7F2] p-3 font-mono text-[10px] text-[#1F2937]">
-              {tokenCurl}
-            </pre>
+            {tokenError && <p className="text-red-600">{tokenError}</p>}
+            {personalToken && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#174C3A]/20 bg-[#EBF5EE] px-3 py-2 font-mono text-[11px] text-[#174C3A]">
+                <span className="truncate">{personalToken}</span>
+                <button
+                  type="button"
+                  onClick={() => copy("token", personalToken)}
+                  className="shrink-0 inline-flex items-center gap-1 font-sans text-[11px] font-semibold"
+                >
+                  {copiedKey === "token" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === "token" ? "Copied" : "Copy"}
+                </button>
+              </div>
+            )}
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between font-medium text-[#1F2937]">
-              <span>2. Add to Cursor / MCP client</span>
+            <div className="mb-1 flex items-center justify-between font-medium text-[#4B5563]">
+              <span>2. Paste into your MCP client config</span>
               <button
                 type="button"
                 onClick={() => copy("cfg", cursorConfig)}
                 className="inline-flex items-center gap-1 text-[11px] text-[#FF5A1F] hover:underline"
               >
                 {copiedKey === "cfg" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copiedKey === "cfg" ? "Copied" : "Copy"}
+                {copiedKey === "cfg" ? "Copied" : "Copy JSON"}
               </button>
             </div>
-            <pre className="overflow-x-auto rounded-xl border border-[#E8E1D8] bg-[#FAF7F2] p-3 font-mono text-[10px] text-[#1F2937]">
+            <pre className="overflow-x-auto rounded-xl border border-[#E8E1D8] bg-[#FAF7F2] p-3 font-mono text-[11px] leading-relaxed text-[#1F2937]">
               {cursorConfig}
             </pre>
           </div>
 
           <div>
-            <div className="mb-1.5 font-medium text-[#1F2937]">Exposed tools (8)</div>
+            <div className="mb-1.5 font-medium text-[#4B5563]">
+              Exposed MCP Tools ({TOOLS.length})
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {TOOLS.map((t) => (
                 <span
                   key={t}
-                  className="rounded-full border border-[#E8E1D8] bg-[#FAF7F2] px-2.5 py-0.5 font-mono text-[10px] text-[#174C3A]"
+                  className="rounded-md border border-[#E8E1D8] bg-[#FAF7F2] px-2 py-0.5 font-mono text-[10px] text-[#174C3A]"
                 >
                   {t}
                 </span>

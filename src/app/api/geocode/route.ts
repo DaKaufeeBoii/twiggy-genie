@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, resolveUserFromRequest } from "@/lib/auth";
+import { checkRateLimit, isSupportedCity, resolveUserFromRequest } from "@/lib/auth";
 
 export async function GET(req: Request) {
   const user = await resolveUserFromRequest(req);
@@ -14,8 +14,11 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.trim();
   const city = searchParams.get("city")?.trim() || user.city;
-  if (!q) {
-    return NextResponse.json({ error: "Missing query parameter q" }, { status: 400 });
+  if (!q || q.length > 200) {
+    return NextResponse.json({ error: "Invalid query parameter q" }, { status: 400 });
+  }
+  if (!isSupportedCity(city)) {
+    return NextResponse.json({ error: "Unsupported city" }, { status: 400 });
   }
 
   const url = new URL("https://nominatim.openstreetmap.org/search");

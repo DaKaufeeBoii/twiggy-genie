@@ -7,13 +7,14 @@ import { normalizeAllergenList } from "@/lib/guardrails";
 const profilePatchSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   city: z.string().min(1).optional(),
-  address: z.string().min(1).optional(),
+  address: z.string().min(1).max(300).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
-  allergens: z.array(z.string()).optional(),
-  defaultBudget: z.number().int().positive().optional(),
+  allergens: z.array(z.string()).max(20).optional(),
+  defaultBudget: z.number().int().positive().max(100000).optional(),
   voiceSummaryMode: z.boolean().optional(),
+  onboarded: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -33,6 +34,9 @@ export async function GET(req: Request) {
     allergens: user.allergens,
     defaultBudget: user.defaultBudget,
     voiceSummaryMode: user.voiceSummaryMode,
+    onboarded: user.onboarded,
+    emailVerified: user.emailVerified,
+    authProvider: user.authProvider,
   });
 }
 
@@ -84,6 +88,9 @@ export async function PATCH(req: Request) {
   if (parsed.data.voiceSummaryMode !== undefined) {
     data.voiceSummaryMode = parsed.data.voiceSummaryMode;
   }
+  if (parsed.data.onboarded !== undefined) {
+    data.onboarded = parsed.data.onboarded;
+  }
 
   const updated = await prisma.user.update({
     where: { id: user.id },
@@ -102,5 +109,8 @@ export async function PATCH(req: Request) {
     allergens: updated.allergens,
     defaultBudget: updated.defaultBudget,
     voiceSummaryMode: updated.voiceSummaryMode,
+    onboarded: updated.onboarded,
+    emailVerified: updated.emailVerified,
+    authProvider: updated.authProvider,
   });
 }

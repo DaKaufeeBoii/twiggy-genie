@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { LogOut, MessageSquarePlus, Settings } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
 import { AuthModal, type UserProfile } from "@/components/AuthModal";
 import {
   CartPanel,
@@ -13,6 +13,7 @@ import { ChatPanel, type OrderStatusBanner } from "@/components/ChatPanel";
 import { DiscoverView } from "@/components/DiscoverView";
 import { FloatingCartDock } from "@/components/FloatingCartDock";
 import { McpConnectModal } from "@/components/McpConnectModal";
+import { OnboardingModal } from "@/components/OnboardingModal";
 import { OrderToastStack } from "@/components/OrderToastStack";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
 import { SplashScreen } from "@/components/SplashScreen";
@@ -189,20 +190,6 @@ export default function HomePage() {
         </div>
 
         <div className="flex items-center gap-1.5 text-xs sm:gap-2">
-          {activeView === "chat" && (
-            <button
-              type="button"
-              onClick={() => {
-                setChatEpoch((e) => e + 1);
-                setExternalMsg(null);
-              }}
-              title="Start a new chat (keeps your active cart)"
-              className="inline-flex items-center gap-1 rounded-full border border-[#E8E1D8] bg-white px-2.5 py-1.5 font-medium text-[#1F2937] transition-colors hover:bg-[#F4F0E8]"
-            >
-              <MessageSquarePlus className="h-3.5 w-3.5 text-[#6B7280]" />
-              <span className="hidden sm:inline">New chat</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setShowProfile(true)}
@@ -271,6 +258,9 @@ export default function HomePage() {
         </div>
       </main>
 
+      {user.onboarded === false && (
+        <OnboardingModal user={user} onCompleted={(u) => setUser(u)} />
+      )}
       {showProfile && (
         <ProfileDrawer
           user={user}
@@ -279,6 +269,10 @@ export default function HomePage() {
           onOpenMcp={() => {
             setShowProfile(false);
             setShowMcp(true);
+          }}
+          onSignOut={() => {
+            setShowProfile(false);
+            void handleLogout();
           }}
         />
       )}

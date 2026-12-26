@@ -17,6 +17,10 @@ import {
   ChevronRight,
   AlertTriangle,
   Check,
+  Lock,
+  MessageCircle,
+  Send,
+  Users,
 } from "lucide-react";
 import { DeliveryMap } from "./DeliveryMap";
 import { RollingCounter } from "./ui/RollingCounter";
@@ -40,6 +44,7 @@ export interface CartData {
     quantity: number;
     unitPrice: number;
     lineTotal: number;
+    addedByName?: string | null;
   }>;
   totalAmount: number;
   etaMin: number | null;
@@ -108,6 +113,15 @@ export function CartPanel({
   const confirmation = activeConfirmation;
   const setConfirmation = onConfirmationChange;
   const [groupLink, setGroupLink] = useState<string | null>(null);
+  const [groupToken, setGroupToken] = useState<string | null>(null);
+  const [friendsOnlyGroup, setFriendsOnlyGroup] = useState(true);
+  const [groupParticipants, setGroupParticipants] = useState<
+    Array<{ name: string; status: string }>
+  >([]);
+  const [groupMessages, setGroupMessages] = useState<
+    Array<{ id: string; senderName: string; text: string }>
+  >([]);
+  const [groupChatText, setGroupChatText] = useState("");
   const [copiedGroup, setCopiedGroup] = useState(false);
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -197,16 +211,49 @@ export function CartPanel({
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    const loadActiveGroup = async () => {
+      try {
+        const res = await fetch("/api/group");
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        if (data.session && active) {
+          setGroupToken(data.session.token);
+          setGroupLink(`${window.location.origin}${data.session.sharePath}`);
+          setFriendsOnlyGroup(Boolean(data.session.friendsOnly));
+          setGroupParticipants(data.session.participants ?? []);
+          setGroupMessages(data.session.messages ?? []);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void loadActiveGroup();
+    const id = window.setInterval(() => {
+      void loadActiveGroup();
+    }, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
   const handleShareGroup = async () => {
     setCartError(null);
     try {
-      const res = await fetch("/api/group", { method: "POST" });
+      const res = await fetch("/api/group", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ friendsOnly: friendsOnlyGroup }),
+      });
       if (!res.ok) {
         setCartError("Could not create group order link.");
         return;
       }
-      const data = (await res.json()) as { sharePath: string };
+      const data = (await res.json()) as { token: string; sharePath: string };
       const fullUrl = `${window.location.origin}${data.sharePath}`;
+      setGroupToken(data.token);
       setGroupLink(fullUrl);
       navigator.clipboard?.writeText(fullUrl).then(() => {
         setCopiedGroup(true);
@@ -214,6 +261,31 @@ export function CartPanel({
       }).catch(() => {});
     } catch {
       setCartError("Network error while creating group order link.");
+    }
+  };
+
+  const handleSendGroupChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!groupToken || !groupChatText.trim()) return;
+    try {
+      const res = await fetch(`/api/group/${groupToken}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_message",
+          senderName: "Host",
+          text: groupChatText.trim(),
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setGroupChatText("");
+        if (json.message) {
+          setGroupMessages((prev) => [...prev, json.message]);
+        }
+      }
+    } catch {
+      // ignore
     }
   };
 
@@ -368,8 +440,13 @@ export function CartPanel({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-[#141413]">{item.name}</div>
-                    <div className="font-mono text-[10px] text-[#8A847A] tabular-nums">
-                      ₹{item.unitPrice} each
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[#8A847A] tabular-nums">
+                      <span>₹{item.unitPrice} each</span>
+                      {item.addedByName && (
+                        <span className="rounded bg-[#EBF5EE] px-1.5 py-0.2 font-sans font-medium text-[#174C3A]">
+                          by {item.addedByName}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -412,7 +489,7 @@ export function CartPanel({
           <div className="space-y-1.5 border-t border-[#E7E4DC] pt-3 text-xs">
             <div className="flex items-center justify-between text-sm font-bold text-[#141413]">
               <span>Total</span>
-              <RollingCounter value={cart.totalAmount} className="text-base font-bold" />
+              <RollingCounter value={cart.totalAmount} prefix="₹" className="text-base font-bold" />
             </div>
             {(() => {
               const effectiveBudget = cart.maxTotal ?? defaultBudget;
@@ -460,30 +537,102 @@ export function CartPanel({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleShareGroup}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] py-2 text-xs font-medium text-[#141413] transition-colors hover:bg-[#F4F1EA]"
-          >
-            {copiedGroup ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" /> Link copied!
-              </>
-            ) : (
-              <>
-                <Share2 className="h-3.5 w-3.5" /> Share Group Order Link
-              </>
-            )}
-          </button>
+          <div className="space-y-2 rounded-xl border border-[#E7E4DC] bg-[#FAF8F4] p-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="inline-flex items-center gap-1 font-semibold text-[#141413]">
+                <Lock className="h-3 w-3 text-[#174C3A]" />
+                Friends-only access
+              </span>
+              <button
+                type="button"
+                onClick={() => setFriendsOnlyGroup((v) => !v)}
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                  friendsOnlyGroup
+                    ? "bg-[#174C3A] text-white"
+                    : "border border-[#DCD7CC] bg-white text-[#5C5852]"
+                }`}
+              >
+                {friendsOnlyGroup ? "On (Secure)" : "Anyone with link"}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleShareGroup}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E7E4DC] bg-white py-2 text-xs font-medium text-[#141413] transition-colors hover:bg-[#F4F1EA]"
+            >
+              {copiedGroup ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" /> Link copied!
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3.5 w-3.5" /> Share Group Order Link
+                </>
+              )}
+            </button>
+          </div>
 
           {groupLink && (
-            <div className="break-all rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-900">
-              <div className="mb-0.5 font-semibold">
-                {copiedGroup ? "Share link copied to clipboard:" : "Share this 2-hour group link:"}
+            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-900">
+              <div className="break-all">
+                <div className="mb-0.5 font-semibold">
+                  {copiedGroup ? "Share link copied to clipboard:" : "Active 2-hour group link:"}
+                </div>
+                <a href={groupLink} className="font-mono text-[10px] text-[#174C3A] underline">
+                  {groupLink}
+                </a>
               </div>
-              <a href={groupLink} className="font-mono text-[10px] text-[#174C3A] underline">
-                {groupLink}
-              </a>
+
+              {groupParticipants.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 pt-1">
+                  <Users className="h-3 w-3 text-[#174C3A]" />
+                  {groupParticipants.map((p) => (
+                    <span
+                      key={p.name}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        p.status === "DONE"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-white text-[#174C3A]"
+                      }`}
+                    >
+                      {p.name} · {p.status === "DONE" ? "Done ✓" : "Ordering"}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {groupToken && (
+                <div className="space-y-1.5 border-t border-emerald-200/80 pt-2">
+                  <div className="flex items-center gap-1 text-[10px] font-semibold text-[#174C3A]">
+                    <MessageCircle className="h-3 w-3" /> Group Chat
+                  </div>
+                  {groupMessages.length > 0 && (
+                    <div className="max-h-24 space-y-1 overflow-y-auto text-[10px]">
+                      {groupMessages.map((m) => (
+                        <div key={m.id} className="rounded bg-white/80 px-2 py-1">
+                          <span className="font-semibold">{m.senderName}: </span>
+                          <span>{m.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <form onSubmit={handleSendGroupChat} className="flex gap-1">
+                    <input
+                      type="text"
+                      value={groupChatText}
+                      onChange={(e) => setGroupChatText(e.target.value)}
+                      placeholder="Message friends..."
+                      className="flex-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center rounded-lg bg-[#174C3A] px-2 text-white"
+                    >
+                      <Send className="h-3 w-3" />
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           )}
 

@@ -42,6 +42,9 @@ model User {
   allergens     String[]            @default([])
   defaultBudget    Int                 @default(500)
   voiceSummaryMode Boolean             @default(true)
+  onboarded        Boolean             @default(true)
+  emailVerified    Boolean             @default(false)
+  authProvider     String              @default("email")
   isEvalUser       Boolean             @default(false)
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
@@ -51,6 +54,8 @@ model User {
   orders           Order[]
   groupSessions    GroupCartSession[]
   chatSessions     ChatSession[]
+  sentFriendships  Friendship[]        @relation("FriendRequester")
+  recvFriendships  Friendship[]        @relation("FriendAddressee")
 }
 
 model Token {
@@ -119,12 +124,14 @@ model Cart {
 }
 
 model CartItem {
-  id       String @id @default(cuid())
-  cartId   String
-  cart     Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  dishId   String
-  dish     Dish   @relation(fields: [dishId], references: [id])
-  quantity Int
+  id            String  @id @default(cuid())
+  cartId        String
+  cart          Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dishId        String
+  dish          Dish    @relation(fields: [dishId], references: [id])
+  quantity      Int
+  addedByUserId String?
+  addedByName   String?
 
   @@unique([cartId, dishId])
 }
@@ -186,14 +193,57 @@ model RateLimit {
 }
 
 model GroupCartSession {
-  id        String   @id @default(cuid())
-  token     String   @unique
-  ownerId   String
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id           String                 @id @default(cuid())
+  token        String                 @unique
+  ownerId      String
+  owner        User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  friendsOnly  Boolean                @default(false)
+  expiresAt    DateTime
+  createdAt    DateTime               @default(now())
+  participants GroupCartParticipant[]
+  messages     GroupCartMessage[]
 
   @@index([ownerId])
+}
+
+model GroupCartParticipant {
+  id              String           @id @default(cuid())
+  sessionId       String
+  session         GroupCartSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId          String?
+  participantName String
+  status          String           @default("JOINED")
+  joinedAt        DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([sessionId, participantName])
+  @@index([sessionId])
+}
+
+model GroupCartMessage {
+  id           String           @id @default(cuid())
+  sessionId    String
+  session      GroupCartSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  senderUserId String?
+  senderName   String
+  text         String
+  createdAt    DateTime         @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model Friendship {
+  id          String   @id @default(cuid())
+  requesterId String
+  requester   User     @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addresseeId String
+  addressee   User     @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
 }
 
 model ChatSession {

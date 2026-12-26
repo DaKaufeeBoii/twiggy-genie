@@ -31,6 +31,7 @@ export interface UserProfile {
   allergens: string[];
   defaultBudget: number;
   voiceSummaryMode?: boolean;
+  onboarded?: boolean;
 }
 
 export function AuthModal({ onAuthenticated }: { onAuthenticated: (user: UserProfile) => void }) {

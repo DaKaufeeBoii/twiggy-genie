@@ -100,10 +100,13 @@ export function computeCartHash(
   restaurantId: string,
   items: Array<{ dishId: string; quantity: number }>,
   maxTotal: number | null,
+  extra?: { totalAmount?: number; city?: string },
 ): string {
   const canonical = {
     restaurantId,
     maxTotal: maxTotal ?? null,
+    ...(extra?.totalAmount !== undefined ? { totalAmount: extra.totalAmount } : {}),
+    ...(extra?.city !== undefined ? { city: extra.city.toLowerCase() } : {}),
     items: [...items]
       .filter((i) => i.quantity > 0)
       .sort((a, b) => a.dishId.localeCompare(b.dishId))

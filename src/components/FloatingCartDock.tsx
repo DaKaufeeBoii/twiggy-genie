@@ -44,7 +44,7 @@ export function FloatingCartDock({
                   </span>
                   <span className="text-white/40">•</span>
                   <span className="font-mono text-[#FF8C5A] tabular-nums">
-                    ₹<RollingCounter value={totalAmount} />
+                    <RollingCounter value={totalAmount} prefix="₹" />
                   </span>
                 </div>
                 {restaurantName && (

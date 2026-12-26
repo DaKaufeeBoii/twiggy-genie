@@ -13,15 +13,15 @@ import { normalizeAllergenList } from "@/lib/guardrails";
 
 const signupSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8).max(72),
   name: z.string().min(1).max(100),
   city: z.string().min(1).default("Bengaluru"),
-  address: z.string().optional(),
+  address: z.string().max(300).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).default("veg"),
   allergens: z.array(z.string()).default([]),
-  defaultBudget: z.number().int().positive().default(500),
+  defaultBudget: z.number().int().positive().max(100000).default(500),
 });
 
 export async function POST(req: Request) {
@@ -69,13 +69,15 @@ export async function POST(req: Request) {
         diet: parsed.data.diet,
         allergens: normalizeAllergenList(parsed.data.allergens),
         defaultBudget: parsed.data.defaultBudget,
+        onboarded: false,
+        emailVerified: false,
+        authProvider: "email",
       },
     });
 
     const { token, expiresAt } = await issueToken(user.id, "web-signup");
     const res = NextResponse.json(
       {
-        token,
         expiresAt: expiresAt.toISOString(),
         user: {
           id: user.id,
@@ -86,6 +88,10 @@ export async function POST(req: Request) {
           diet: user.diet,
           allergens: user.allergens,
           defaultBudget: user.defaultBudget,
+          voiceSummaryMode: user.voiceSummaryMode,
+          onboarded: user.onboarded,
+          emailVerified: user.emailVerified,
+          authProvider: user.authProvider,
         },
       },
       { status: 201 },

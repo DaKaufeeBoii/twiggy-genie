@@ -34,7 +34,6 @@ export async function POST(req: Request) {
 
     const { token, expiresAt } = await issueToken(user.id, "web-login");
     const res = NextResponse.json({
-      token,
       expiresAt: expiresAt.toISOString(),
       user: {
         id: user.id,
@@ -46,6 +45,9 @@ export async function POST(req: Request) {
         allergens: user.allergens,
         defaultBudget: user.defaultBudget,
         voiceSummaryMode: user.voiceSummaryMode,
+        onboarded: user.onboarded,
+        emailVerified: user.emailVerified,
+        authProvider: user.authProvider,
       },
     });
 

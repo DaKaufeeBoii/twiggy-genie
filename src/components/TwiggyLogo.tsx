@@ -9,24 +9,38 @@ export function TwiggyLogo({ className = "h-8 w-8" }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect width="64" height="64" rx="16" fill="#FF5A1F" />
+      <rect width="64" height="64" rx="16" fill="#2A1812" />
+      <circle cx="32" cy="34" r="22" fill="#FF5A1F" />
+      {/* Flame tuft */}
       <path
-        d="M32 10L34.3 15.7L40 18L34.3 20.3L32 26L29.7 20.3L24 18L29.7 15.7L32 10Z"
-        fill="#FAF7F2"
+        d="M32 7C35 12 40 15 39 22C36 19 34 18 32 18C29 18 27 20 25 22C25 15 29 11 32 7Z"
+        fill="#FF5A1F"
       />
       <path
-        d="M16 40C16 31.163 23.163 24 32 24C40.837 24 48 31.163 48 40H16Z"
-        fill="#FAF7F2"
+        d="M32 10.5C34 13.5 36.5 16 36 19.5C34 18 31 18 29 19.5C29 16 30.5 13 32 10.5Z"
+        fill="#D8F72C"
       />
+      {/* Face */}
+      <ellipse cx="32" cy="36" rx="14" ry="11.5" fill="#FFF8EE" />
+      {/* Left eye */}
+      <circle cx="26.5" cy="34.5" r="2.3" fill="#2A1812" />
+      {/* Winking right eye */}
       <path
-        d="M46 39C50 38 52.5 34.5 53 31C51 33 48.5 34.5 45.5 35.5"
-        stroke="#174C3A"
-        strokeWidth="3.2"
+        d="M35 34.5C36.2 32.8 38.8 32.8 40 34.5"
+        stroke="#2A1812"
+        strokeWidth="2.4"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      <rect x="13" y="42.5" width="38" height="4.5" rx="2.25" fill="#FAF7F2" />
-      <rect x="23" y="49" width="18" height="3" rx="1.5" fill="#174C3A" />
+      {/* Smile */}
+      <path
+        d="M27.5 39.5C29.5 42.2 34.5 42.2 36.5 39.5"
+        stroke="#FF5A1F"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      {/* Cheeks */}
+      <circle cx="22.5" cy="37.5" r="1.8" fill="#FF5A1F" opacity="0.35" />
+      <circle cx="41.5" cy="37.5" r="1.8" fill="#FF5A1F" opacity="0.35" />
     </svg>
   );
 }

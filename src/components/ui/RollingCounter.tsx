@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 export function RollingCounter({
   value,
-  prefix = "₹",
+  prefix = "",
   className = "",
 }: {
   value: number;

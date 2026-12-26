@@ -163,7 +163,9 @@ export function DeliveryMap({
 
       if (!route) return;
 
-      // Restaurant pin (saffron)
+      // Restaurant pin (saffron) — construct DOM element with textContent to prevent HTML injection
+      const restTooltip = document.createElement("span");
+      restTooltip.textContent = route.restaurant.name;
       L.circleMarker([route.restaurantLocation.lat, route.restaurantLocation.lng], {
         radius: 7,
         color: "#FFFFFF",
@@ -171,7 +173,7 @@ export function DeliveryMap({
         fillOpacity: 1,
         weight: 2,
       })
-        .bindTooltip(route.restaurant.name)
+        .bindTooltip(restTooltip)
         .addTo(layer);
 
       // Delivery pin (forest green)
